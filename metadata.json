@@ -1,0 +1,6 @@
+{
+  "name": "ميامي ار بي",
+  "description": "لانشر سيرفر ميامي ار بي (Miami RP) لـ SA-MP بالوضع الأفقي مع استعلام مباشر للسيرفر ونظام تحديثات SHA-256 ورابط ديسكورد الرسمي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

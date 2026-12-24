@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>لوحة إدارة ميامي ار بي — Miami RP</title>
+  <style>
+    :root {
+      --bg: #0a0d13;
+      --card: rgba(16, 22, 32, 0.88);
+      --border: rgba(255, 255, 255, 0.14);
+      --orange: #ff7a00;
+      --orange-light: #ffae1f;
+      --green: #2fe07d;
+      --red: #ff5757;
+      --text: #f6f8fc;
+      --muted: #98a3b5;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; }
+    body { margin: 0; background: radial-gradient(circle at top right, #1f1712, var(--bg) 55%); color: var(--text); min-height: 100vh; padding: 20px; }
+    .container { max-width: 1040px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 16px; backdrop-filter: blur(12px); }
+    h1, h2 { margin: 0 0 12px; }
+    .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: #0c1018; color: var(--text); margin-top: 4px; }
+    label { font-size: 13px; color: var(--muted); display: block; margin-bottom: 8px; }
+    button { border: 0; border-radius: 12px; padding: 11px 18px; font-weight: 700; cursor: pointer; background: linear-gradient(90deg, var(--orange), var(--orange-light)); color: #140b02; }
+    button.secondary { background: rgba(255,255,255,0.09); color: var(--text); border: 1px solid var(--border); }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; background: rgba(47,224,125,0.16); color: var(--green); }
+    .err { color: var(--red); margin-top: 8px; font-size: 13px; }
+    .ok { color: var(--green); margin-top: 8px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px; text-align: right; word-break: break-all; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+    <h1>لوحة إدارة ميامي ار بي — Miami RP</h1>
+    <button id="logoutBtn" class="secondary hidden">تسجيل خروج</button>
+  </div>
+
+  <!-- Auth Card (Session token kept strictly in JS memory, never localStorage) -->
+  <div id="authCard" class="card">
+    <h2 id="authTitle">تسجيل الدخول للوحة الإدارة</h2>
+    <p id="authSubtitle" style="color:var(--muted);font-size:14px"></p>
+    <label>كلمة مرور الإدارة
+      <input id="adminPassword" type="password" placeholder="••••••••" />
+    </label>
+    <button id="authSubmitBtn">دخول</button>
+    <div id="authMsg"></div>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <!-- Branding & Server Settings -->
+    <div class="card">
+      <h2>إعدادات السيرفر والواجهة</h2>
+      <div class="row">
+        <label>اسم السيرفر<input id="bName" /></label>
+        <label>عنوان IP / Host<input id="bHost" /></label>
+        <label>المنفذ (Port)<input id="bPort" type="number" /></label>
+        <label>رابط الشعار (HTTPS)<input id="bLogo" /></label>
+        <label>خلفية التحديثات<input id="bSplashBg" /></label>
+        <label>خلفية الرئيسية<input id="bHomeBg" /></label>
+        <label>رابط Discord<input id="bDiscord" /></label>
+        <label>رابط الموقع الرسمي<input id="bWebsite" /></label>
+        <label>رابط الدعم الفني<input id="bSupport" /></label>
+        <label>الإصدار النشط<input id="bVersion" /></label>
+      </div>
+      <button id="saveBrandBtn">حفظ الإعدادات</button>
+      <div id="brandMsg"></div>
+    </div>
+
+    <!-- Release New Version -->
+    <div class="card">
+      <h2>إنشاء / نشر إصدار جديد</h2>
+      <div class="row">
+        <label>رقم الإصدار<input id="vNum" placeholder="1.1.0" /></label>
+        <label>نوع التحديث
+          <select id="vType">
+            <option value="optional">اختياري (Optional)</option>
+            <option value="mandatory">إجباري (Mandatory)</option>
+            <option value="urgent">عاجل (Urgent)</option>
+          </select>
+        </label>
+        <label>العنوان بالعربية<input id="vTitleAr" value="تحديث جديد" /></label>
+        <label>Title (EN)<input id="vTitleEn" value="New Update" /></label>
+      </div>
+      <div class="row">
+        <label>الوصف بالعربية<textarea id="vNotesAr" rows="2"></textarea></label>
+        <label>Notes (EN)<textarea id="vNotesEn" rows="2"></textarea></label>
+      </div>
+      <button id="publishVerBtn">نشر الإصدار</button>
+      <div id="verMsg"></div>
+    </div>
+
+    <!-- Upload Mod File or ZIP -->
+    <div class="card">
+      <h2>رفع ملفات المودات أو أرشيف ZIP</h2>
+      <div class="row">
+        <label>الملف أو ZIP<input id="fInput" type="file" /></label>
+        <label>المسار النسبي (للملف المفرد)<input id="fPath" placeholder="models/gta3.img" /></label>
+        <label>النوع
+          <select id="fType">
+            <option value="DATA">ملف لعبة (DATA)</option>
+            <option value="APK">تحديث لانشر (APK)</option>
+          </select>
+        </label>
+        <label>فك ضغط ZIP تلقائيًا؟
+          <select id="fExtract">
+            <option value="false">لا</option>
+            <option value="true">نعم — استخراج إلى Manifest</option>
+          </select>
+        </label>
+      </div>
+      <button id="uploadBtn">رفع وحساب SHA-256</button>
+      <div id="uploadMsg"></div>
+      <table id="filesTable"><thead><tr><th>المسار</th><th>الحجم</th><th>SHA-256</th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <!-- Publish News -->
+    <div class="card">
+      <h2>نشر خبر أو إعلان</h2>
+      <div class="row">
+        <label>العنوان بالعربية<input id="nTitleAr" /></label>
+        <label>Title (EN)<input id="nTitleEn" /></label>
+        <label>التصنيف
+          <select id="nCat">
+            <option value="announcement">إعلان</option>
+            <option value="update">تحديث</option>
+            <option value="event">فعالية</option>
+            <option value="contest">مسابقة</option>
+            <option value="maintenance">صيانة</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>النص بالعربية<textarea id="nBodyAr" rows="2"></textarea></label>
+        <label>Body (EN)<textarea id="nBodyEn" rows="2"></textarea></label>
+      </div>
+      <button id="newsBtn">نشر الخبر</button>
+      <div id="newsMsg"></div>
+    </div>
+
+    <!-- Update Statistics -->
+    <div class="card">
+      <h2>إحصائيات التحديثات والتنزيلات الفاشلة</h2>
+      <div id="statsSummary"></div>
+      <table id="failuresTable"><thead><tr><th>الحدث</th><th>الإصدار</th><th>الملف</th><th>التفاصيل</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</div>
+
+<script>
+  let sessionToken = null;
+  let adminConfigured = true;
+
+  function el(id) { return document.getElementById(id); }
+  function authHeaders(extra = {}) {
+    return Object.assign({ Authorization: 'Bearer ' + sessionToken }, extra);
+  }
+  function setMsg(id, text, ok = true) {
+    const node = el(id);
+    node.className = ok ? 'ok' : 'err';
+    node.textContent = text;
+  }
+
+  async function init() {
+    const r = await fetch('/api/admin/auth/status');
+    const data = await r.json();
+    adminConfigured = data.configured;
+    if (!adminConfigured) {
+      el('authTitle').textContent = 'إعداد كلمة مرور الإدارة لأول مرة';
+      el('authSubtitle').textContent = 'أدخل كلمة مرور قوية (8 أحرف على الأقل). سيتم تشفيرها وحفظها على الخادم.';
+      el('authSubmitBtn').textContent = 'إنشاء كلمة المرور والدخول';
+    }
+  }
+
+  el('authSubmitBtn').onclick = async () => {
+    const password = el('adminPassword').value;
+    const url = adminConfigured ? '/api/admin/auth/login' : '/api/admin/auth/bootstrap';
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const data = await r.json();
+    if (!r.ok) return setMsg('authMsg', data.error || 'فشل تسجيل الدخول', false);
+    sessionToken = data.token;
+    el('authCard').classList.add('hidden');
+    el('dashboard').classList.remove('hidden');
+    el('logoutBtn').classList.remove('hidden');
+    await loadDashboard();
+  };
+
+  el('logoutBtn').onclick = async () => {
+    await fetch('/api/admin/auth/logout', { method: 'POST', headers: authHeaders() });
+    sessionToken = null;
+    el('dashboard').classList.add('hidden');
+    el('logoutBtn').classList.add('hidden');
+    el('authCard').classList.remove('hidden');
+    el('adminPassword').value = '';
+  };
+
+  async function loadDashboard() {
+    const brand = await (await fetch('/api/v1/branding')).json();
+    el('bName').value = brand.serverName || '';
+    el('bHost').value = brand.serverHost || '';
+    el('bPort').value = brand.serverPort || 7793;
+    el('bLogo').value = brand.logoUrl || '';
+    el('bSplashBg').value = brand.splashBgUrl || '';
+    el('bHomeBg').value = brand.homeBgUrl || '';
+    el('bDiscord').value = brand.discordUrl || '';
+    el('bWebsite').value = brand.websiteUrl || '';
+    el('bSupport').value = brand.supportUrl || '';
+    el('bVersion').value = brand.latestManifestVersion || '1.0.0';
+
+    const files = await (await fetch('/api/admin/files', { headers: authHeaders() })).json();
+    const ft = el('filesTable').querySelector('tbody');
+    ft.innerHTML = '';
+    files.forEach((f) => {
+      const tr = document.createElement('tr');
+      [f.path, `${(f.size_bytes / 1048576).toFixed(2)} MB`, f.sha256.slice(0, 18) + '…'].forEach((v) => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      ft.appendChild(tr);
+    });
+
+    const stats = await (await fetch('/api/admin/stats', { headers: authHeaders() })).json();
+    const sDiv = el('statsSummary');
+    sDiv.innerHTML = '';
+    (stats.summary || []).forEach((item) => {
+      const span = document.createElement('span');
+      span.className = 'badge';
+      span.style.marginLeft = '8px';
+      span.textContent = `${item.event_type}: ${item.total}`;
+      sDiv.appendChild(span);
+    });
+    const fl = el('failuresTable').querySelector('tbody');
+    fl.innerHTML = '';
+    (stats.recentFailures || []).forEach((f) => {
+      const tr = document.createElement('tr');
+      [f.event_type, f.manifest_version, f.file_path || '-', f.error_detail || '-'].forEach((v) => {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      fl.appendChild(tr);
+    });
+  }
+
+  el('saveBrandBtn').onclick = async () => {
+    const r = await fetch('/api/admin/branding', {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        serverName: el('bName').value,
+        serverHost: el('bHost').value,
+        serverPort: Number(el('bPort').value),
+        logoUrl: el('bLogo').value || null,
+        splashBgUrl: el('bSplashBg').value || null,
+        homeBgUrl: el('bHomeBg').value || null,
+        discordUrl: el('bDiscord').value,
+        websiteUrl: el('bWebsite').value,
+        supportUrl: el('bSupport').value,
+        latestManifestVersion: el('bVersion').value,
+      }),
+    });
+    setMsg('brandMsg', r.ok ? 'تم حفظ الإعدادات بنجاح' : 'حدث خطأ أثناء الحفظ', r.ok);
+  };
+
+  el('publishVerBtn').onclick = async () => {
+    const r = await fetch('/api/admin/versions', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        version: el('vNum').value,
+        releaseType: el('vType').value,
+        titleAr: el('vTitleAr').value,
+        titleEn: el('vTitleEn').value,
+        notesAr: el('vNotesAr').value,
+        notesEn: el('vNotesEn').value,
+      }),
+    });
+    const data = await r.json();
+    setMsg('verMsg', r.ok ? `تم نشر الإصدار ${data.version}` : (data.error || 'خطأ'), r.ok);
+  };
+
+  el('uploadBtn').onclick = async () => {
+    const file = el('fInput').files[0];
+    if (!file) return setMsg('uploadMsg', 'اختر ملفًا أولًا', false);
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('relativePath', el('fPath').value || file.name);
+    fd.append('fileType', el('fType').value);
+    fd.append('extractZip', el('fExtract').value);
+    fd.append('versionTag', el('bVersion').value || '1.0.0');
+    const r = await fetch('/api/admin/files/upload', { method: 'POST', headers: authHeaders(), body: fd });
+    const data = await r.json();
+    if (r.ok) {
+      setMsg('uploadMsg', 'تم الرفع وحساب بصمة SHA-256 بنجاح');
+      loadDashboard();
+    } else {
+      setMsg('uploadMsg', data.error || 'فشل الرفع', false);
+    }
+  };
+
+  el('newsBtn').onclick = async () => {
+    const r = await fetch('/api/admin/news', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        titleAr: el('nTitleAr').value,
+        titleEn: el('nTitleEn').value,
+        bodyAr: el('nBodyAr').value,
+        bodyEn: el('nBodyEn').value,
+        category: el('nCat').value,
+      }),
+    });
+    setMsg('newsMsg', r.ok ? 'تم نشر الخبر بنجاح' : 'خطأ في النشر', r.ok);
+  };
+
+  init();
+</script>
+</body>
+</html>

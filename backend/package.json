@@ -1,0 +1,16 @@
+{
+  "name": "miami-rp-launcher-backend",
+  "version": "1.0.0",
+  "description": "Standalone LauncherAPI, SQLite Database, and Admin Panel for Miami RP (ميامي ار بي) SA-MP Android Launcher",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "better-sqlite3": "^11.8.1",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1"
+  }
+}
