@@ -7,7 +7,7 @@ package com.example.core
  * are fetched dynamically from the LauncherAPI backend and cached in Room.
  */
 object LauncherConfig {
-    const val DEFAULT_API_BASE_URL = "https://miamirp-launcher.example.com/"
+    const val DEFAULT_API_BASE_URL = "https://miami-rp.amklgmalz.workers.dev/"
     const val DEFAULT_SERVER_NAME = "ميامي ار بي"
     const val DEFAULT_SERVER_NAME_EN = "Miami RP"
     const val DEFAULT_SERVER_HOST = "45.154.98.154"

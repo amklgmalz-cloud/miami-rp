@@ -41,7 +41,9 @@ class LauncherPreferencesStore(private val context: Context) {
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
             playerName = prefs[Keys.PLAYER_NAME] ?: LauncherConfig.DEFAULT_PLAYER_NAME,
             autoUpdateEnabled = prefs[Keys.AUTO_UPDATE] ?: true,
-            apiBaseUrl = prefs[Keys.API_BASE_URL] ?: LauncherConfig.DEFAULT_API_BASE_URL,
+            apiBaseUrl = prefs[Keys.API_BASE_URL]
+                ?.takeUnless { it.contains("example.com", ignoreCase = true) }
+                ?: LauncherConfig.DEFAULT_API_BASE_URL,
             serverHost = prefs[Keys.SERVER_HOST] ?: LauncherConfig.DEFAULT_SERVER_HOST,
             serverPort = prefs[Keys.SERVER_PORT] ?: LauncherConfig.DEFAULT_SERVER_PORT,
             installedFilesVersion = prefs[Keys.INSTALLED_FILES_VERSION] ?: "0.0.0",

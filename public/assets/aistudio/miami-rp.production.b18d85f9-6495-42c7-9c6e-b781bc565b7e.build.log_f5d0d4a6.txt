@@ -1,0 +1,34 @@
+2026-12-24T20:27:03.781Z	Initializing build environment...
+2026-12-24T20:27:52.780Z	Success: Finished initializing build environment
+2026-12-24T20:27:53.157Z	Cloning repository...
+2026-12-24T20:27:54.114Z	No build output detected to cache. Skipping.
+2026-12-24T20:27:54.114Z	No dependencies detected to cache. Skipping.
+2026-12-24T20:27:54.116Z	Detected the following tools from environment: 
+2026-12-24T20:27:54.198Z	Executing user deploy command: npx wrangler deploy
+2026-12-24T20:27:55.504Z	npm warn exec The following package was not found and will be installed: wrangler@4.177.0
+2026-12-24T20:28:06.397Z	
+2026-12-24T20:28:06.398Z	 ⛅️ wrangler 4.177.0
+2026-12-24T20:28:06.398Z	────────────────────
+2026-12-24T20:28:08.028Z	Total Upload: 38.04 KiB / gzip: 9.53 KiB
+2026-12-24T20:28:08.865Z	Your Worker has access to the following bindings:
+2026-12-24T20:28:08.865Z	Binding                       Resource                  
+2026-12-24T20:28:08.865Z	env.PUBLIC_BASE_URL ("")      Environment Variable      
+2026-12-24T20:28:08.865Z	
+2026-12-24T20:28:08.865Z	Uploaded miami-rp (0.94 sec)
+2026-12-24T20:28:09.165Z	▲ [WARNING] Because 'workers_dev' is not in your wrangler.toml, it will be enabled for this deployment by default.
+2026-12-24T20:28:09.166Z	
+2026-12-24T20:28:09.166Z	  To override this setting, you can disable workers.dev by explicitly setting 'workers_dev = false' in your wrangler.toml.
+2026-12-24T20:28:09.167Z	
+2026-12-24T20:28:09.167Z	
+2026-12-24T20:28:09.167Z	▲ [WARNING] Because your 'workers.dev' route is enabled and your 'preview_urls' setting is not in your wrangler.toml, Preview URLs will be enabled for this deployment by default.
+2026-12-24T20:28:09.168Z	
+2026-12-24T20:28:09.168Z	  To override this setting, you can disable Preview URLs by explicitly setting 'preview_urls = false' in your wrangler.toml.
+2026-12-24T20:28:09.168Z	
+2026-12-24T20:28:09.168Z	
+2026-12-24T20:28:09.168Z	Deployed miami-rp triggers (0.30 sec)
+2026-12-24T20:28:09.168Z	  https://miami-rp.amklgmalz.workers.dev
+2026-12-24T20:28:09.169Z	Current Version ID: 79aaf19a-04e0-4a5a-8bfc-3613ca0e32a0
+2026-12-24T20:28:09.175Z	
+2026-12-24T20:28:09.175Z	Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+2026-12-24T20:28:09.243Z	Success: Deploy command completed
+2026-12-24T20:28:09.293Z	✨ Success! Build completed.

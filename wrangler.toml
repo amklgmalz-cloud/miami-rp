@@ -1,9 +1,10 @@
 name = "miami-rp"
 main = "backend/cloudflare/src/index.js"
 compatibility_date = "2025-01-01"
+workers_dev = true
 
 [vars]
-PUBLIC_BASE_URL = ""
+PUBLIC_BASE_URL = "https://miami-rp.amklgmalz.workers.dev"
 
 # بعد إنشاء قاعدة بيانات D1 باسم miami-rp-db في Cloudflare،
 # احذف علامة # من الأسطر التالية وضع database_id الخاص بك (أو اربطها من لوحة Cloudflare > Bindings باسم DB):

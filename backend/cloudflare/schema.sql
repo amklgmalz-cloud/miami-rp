@@ -46,7 +46,16 @@ CREATE TABLE IF NOT EXISTS manifest_files (
   file_type TEXT NOT NULL DEFAULT 'DATA',
   required INTEGER NOT NULL DEFAULT 1,
   version_tag TEXT NOT NULL,
+  external_url TEXT,
+  storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL',
   updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS d1_file_chunks (
+  path TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  data_base64 TEXT NOT NULL,
+  PRIMARY KEY (path, chunk_index)
 );
 
 CREATE TABLE IF NOT EXISTS news (

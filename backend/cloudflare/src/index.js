@@ -1,13 +1,17 @@
 /**
- * Miami RP (ميامي ار بي) — Cloudflare Workers Backend
- * Works out-of-the-box on Cloudflare Workers immediately, and automatically enables
- * full persistent CRUD, Admin Auth, and R2 Range file streaming once D1 (binding: DB)
- * and R2 (binding: GAME_FILES) are attached in Cloudflare Dashboard → Settings → Bindings
- * (or uncommented in root wrangler.toml).
+ * Miami RP (ميامي ار بي) — Cloudflare Workers + D1 Backend (ZERO R2 / NO Bank Card Needed!)
+ * Supports:
+ * - Free GitHub Releases / direct HTTPS download links for unlimited 2GB APKs & GTA mod packs
+ * - Built-in browser-side SHA-256 & byte size auto-calculator right inside /admin
+ * - Optional direct upload into D1 (files up to 2 MB) with HTTP Range streaming
+ * - Optional R2 bucket support if ever added later
+ * - PBKDF2 admin password hashing + SHA-256 session tokens stored in D1
  */
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
+const D1_MAX_DIRECT_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
+const D1_CHUNK_SIZE = 256 * 1024; // 256 KB per D1 row
 
 const DEFAULT_BRANDING = {
   serverName: 'ميامي ار بي',
@@ -46,6 +50,24 @@ function hexToBytes(hex) {
   return out;
 }
 
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
 function timingSafeEqualHex(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
   let diff = 0;
@@ -71,9 +93,13 @@ async function pbkdf2Hex(password, saltHex, iterations = PBKDF2_ITERATIONS) {
   return bytesToHex(new Uint8Array(bits));
 }
 
-function isSafeHttpUrl(url) {
-  if (!url) return true;
+function isSafeHttpsUrl(url) {
+  if (!url) return false;
   return typeof url === 'string' && /^https:\/\//i.test(url.trim());
+}
+
+function isValidSha256(hash) {
+  return typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash.trim());
 }
 
 function normalizeSafePath(raw) {
@@ -101,6 +127,24 @@ function hasDb(env) {
 
 function hasR2(env) {
   return Boolean(env && env.GAME_FILES && typeof env.GAME_FILES.get === 'function');
+}
+
+// Auto-migrates existing D1 databases created before external_url / d1_file_chunks were added
+let schemaReady = false;
+async function ensureSchemaUpgraded(env) {
+  if (!hasDb(env) || schemaReady) return;
+  try {
+    await env.DB.prepare('ALTER TABLE manifest_files ADD COLUMN external_url TEXT').run();
+  } catch (_) {}
+  try {
+    await env.DB.prepare("ALTER TABLE manifest_files ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL'").run();
+  } catch (_) {}
+  try {
+    await env.DB.prepare(
+      'CREATE TABLE IF NOT EXISTS d1_file_chunks (path TEXT NOT NULL, chunk_index INTEGER NOT NULL, data_base64 TEXT NOT NULL, PRIMARY KEY (path, chunk_index))',
+    ).run();
+  } catch (_) {}
+  schemaReady = true;
 }
 
 async function isAdminConfigured(env) {
@@ -180,6 +224,36 @@ async function signManifestIfConfigured(payloadStr, env) {
   }
 }
 
+async function storeFileInD1(env, relPath, arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  await env.DB.prepare('DELETE FROM d1_file_chunks WHERE path = ?').bind(relPath).run();
+  let chunkIndex = 0;
+  for (let offset = 0; offset < bytes.length; offset += D1_CHUNK_SIZE) {
+    const slice = bytes.subarray(offset, Math.min(offset + D1_CHUNK_SIZE, bytes.length));
+    await env.DB.prepare(
+      'INSERT INTO d1_file_chunks (path, chunk_index, data_base64) VALUES (?, ?, ?)',
+    ).bind(relPath, chunkIndex, bytesToBase64(slice)).run();
+    chunkIndex++;
+  }
+}
+
+async function readFileFromD1(env, relPath) {
+  const res = await env.DB.prepare(
+    'SELECT data_base64 FROM d1_file_chunks WHERE path = ? ORDER BY chunk_index ASC',
+  ).bind(relPath).all();
+  const rows = res.results || [];
+  if (rows.length === 0) return null;
+  const arrays = rows.map((r) => base64ToBytes(r.data_base64));
+  const totalLen = arrays.reduce((s, a) => s + a.length, 0);
+  const full = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const a of arrays) {
+    full.set(a, pos);
+    pos += a.length;
+  }
+  return full;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -187,6 +261,8 @@ export default {
     const method = request.method;
 
     try {
+      await ensureSchemaUpgraded(env);
+
       // ---------- Admin HTML UI ----------
       if (method === 'GET' && (path === '/' || path === '/admin')) {
         return new Response(ADMIN_HTML, {
@@ -198,13 +274,14 @@ export default {
         });
       }
 
-      // ---------- Health / Bindings Status ----------
+      // ---------- Health ----------
       if (method === 'GET' && path === '/api/v1/health') {
         return json({
           ok: true,
           service: 'miami-rp-launcher-api',
           dbConnected: hasDb(env),
           r2Connected: hasR2(env),
+          storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
         });
       }
@@ -232,11 +309,7 @@ export default {
         if (hasDb(env)) {
           const row = await env.DB.prepare('SELECT server_name, server_host, server_port FROM branding WHERE id = 1').first();
           if (row) {
-            brand = {
-              serverName: row.server_name,
-              serverHost: row.server_host,
-              serverPort: row.server_port,
-            };
+            brand = { serverName: row.server_name, serverHost: row.server_host, serverPort: row.server_port };
           }
         }
         return json({
@@ -260,8 +333,8 @@ export default {
             releaseType: 'optional',
             titleAr: 'ميامي ار بي',
             titleEn: 'Miami RP',
-            notesAr: 'الخادم جاهز. اربط قاعدة بيانات D1 ومخزن R2 لإضافة ملفات التحديثات.',
-            notesEn: 'Backend is live. Bind D1 (DB) and R2 (GAME_FILES) to publish updates.',
+            notesAr: 'الخادم جاهز. اربط قاعدة بيانات D1 لنشر التحديثات.',
+            notesEn: 'Backend is live. Bind D1 (DB) to publish updates.',
             totalSizeBytes: 0,
             releasedAt: new Date().toISOString(),
             files: [],
@@ -280,7 +353,9 @@ export default {
           path: f.path,
           sha256: f.sha256,
           sizeBytes: f.size_bytes,
-          url: `${baseUrl}/api/v1/files/${f.path.split('/').map(encodeURIComponent).join('/')}`,
+          url: (f.external_url && isSafeHttpsUrl(f.external_url))
+            ? f.external_url
+            : `${baseUrl}/api/v1/files/${f.path.split('/').map(encodeURIComponent).join('/')}`,
           fileType: f.file_type,
           required: Boolean(f.required),
         }));
@@ -337,46 +412,92 @@ export default {
         );
       }
 
+      // Serves files from R2 (if bound) OR from D1 chunks (no bank card needed!)
       if (method === 'GET' && path.startsWith('/api/v1/files/')) {
-        if (!hasR2(env)) {
-          return json({ error: 'R2 bucket GAME_FILES is not bound yet' }, 503);
-        }
         const rawRel = decodeURIComponent(path.slice('/api/v1/files/'.length));
         const key = normalizeSafePath(rawRel);
         const rangeHeader = request.headers.get('Range');
 
-        if (rangeHeader) {
-          const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
-          if (!match) return new Response(null, { status: 416 });
-          const offset = Number(match[1]);
-          const end = match[2] ? Number(match[2]) : undefined;
-          const length = end !== undefined ? end - offset + 1 : undefined;
-          const obj = await env.GAME_FILES.get(key, {
-            range: length !== undefined ? { offset, length } : { offset },
-          });
-          if (!obj) return json({ error: 'File not found' }, 404);
-          const realEnd = end !== undefined ? Math.min(end, obj.size - 1) : obj.size - 1;
-          return new Response(obj.body, {
-            status: 206,
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'Accept-Ranges': 'bytes',
-              'Content-Range': `bytes ${offset}-${realEnd}/${obj.size}`,
-              'X-Content-Type-Options': 'nosniff',
-            },
-          });
+        if (hasDb(env)) {
+          const meta = await env.DB.prepare(
+            'SELECT external_url FROM manifest_files WHERE path = ?',
+          ).bind(key).first();
+          if (meta && meta.external_url && isSafeHttpsUrl(meta.external_url)) {
+            return Response.redirect(meta.external_url, 302);
+          }
         }
 
-        const obj = await env.GAME_FILES.get(key);
-        if (!obj) return json({ error: 'File not found' }, 404);
-        return new Response(obj.body, {
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'Accept-Ranges': 'bytes',
-            'Content-Length': String(obj.size),
-            'X-Content-Type-Options': 'nosniff',
-          },
-        });
+        if (hasR2(env)) {
+          if (rangeHeader) {
+            const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+            if (!match) return new Response(null, { status: 416 });
+            const offset = Number(match[1]);
+            const end = match[2] ? Number(match[2]) : undefined;
+            const length = end !== undefined ? end - offset + 1 : undefined;
+            const obj = await env.GAME_FILES.get(key, {
+              range: length !== undefined ? { offset, length } : { offset },
+            });
+            if (obj) {
+              const realEnd = end !== undefined ? Math.min(end, obj.size - 1) : obj.size - 1;
+              return new Response(obj.body, {
+                status: 206,
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Accept-Ranges': 'bytes',
+                  'Content-Range': `bytes ${offset}-${realEnd}/${obj.size}`,
+                  'X-Content-Type-Options': 'nosniff',
+                },
+              });
+            }
+          } else {
+            const obj = await env.GAME_FILES.get(key);
+            if (obj) {
+              return new Response(obj.body, {
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Accept-Ranges': 'bytes',
+                  'Content-Length': String(obj.size),
+                  'X-Content-Type-Options': 'nosniff',
+                },
+              });
+            }
+          }
+        }
+
+        // D1 fallback streaming with Range support (no R2 needed!)
+        if (hasDb(env)) {
+          const data = await readFileFromD1(env, key);
+          if (data) {
+            if (rangeHeader) {
+              const match = /bytes=(\d+)-(\d*)/.exec(rangeHeader);
+              if (!match) return new Response(null, { status: 416 });
+              const start = Number(match[1]);
+              const end = match[2] ? Math.min(Number(match[2]), data.length - 1) : data.length - 1;
+              if (start >= data.length || start > end) return new Response(null, { status: 416 });
+              const slice = data.subarray(start, end + 1);
+              return new Response(slice, {
+                status: 206,
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'Accept-Ranges': 'bytes',
+                  'Content-Range': `bytes ${start}-${end}/${data.length}`,
+                  'Content-Length': String(slice.length),
+                  'X-Content-Type-Options': 'nosniff',
+                },
+              });
+            }
+            return new Response(data, {
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'Accept-Ranges': 'bytes',
+                'Content-Length': String(data.length),
+                'X-Content-Type-Options': 'nosniff',
+              },
+            });
+          }
+        }
+
+        return json({ error: 'File not found' }, 404);
       }
 
       if (method === 'POST' && path === '/api/v1/telemetry/download') {
@@ -407,15 +528,11 @@ export default {
       }
 
       if (method === 'POST' && path === '/api/admin/auth/bootstrap') {
-        if (!hasDb(env)) {
-          return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا من إعدادات Cloudflare' }, 503);
-        }
-        if (await isAdminConfigured(env)) {
-          return json({ error: 'Admin password already configured' }, 403);
-        }
+        if (!hasDb(env)) return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا' }, 503);
+        if (await isAdminConfigured(env)) return json({ error: 'Admin password already configured' }, 403);
         const body = await request.json().catch(() => ({}));
         const password = String(body.password || '');
-        if (password.length < 8) return json({ error: 'Password must be at least 8 characters' }, 400);
+        if (password.length < 8) return json({ error: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل' }, 400);
         const saltHex = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
         const hashHex = await pbkdf2Hex(password, saltHex, PBKDF2_ITERATIONS);
         await env.DB.prepare(
@@ -425,12 +542,10 @@ export default {
       }
 
       if (method === 'POST' && path === '/api/admin/auth/login') {
-        if (!hasDb(env)) {
-          return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا من إعدادات Cloudflare' }, 503);
-        }
+        if (!hasDb(env)) return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا' }, 503);
         const body = await request.json().catch(() => ({}));
         const ok = await verifyAdminPassword(String(body.password || ''), env);
-        if (!ok) return json({ error: 'Invalid credentials' }, 401);
+        if (!ok) return json({ error: 'كلمة المرور غير صحيحة' }, 401);
         return json({ token: await createSession(env) });
       }
 
@@ -444,17 +559,15 @@ export default {
 
       // ---------- Protected Admin Routes ----------
       if (path.startsWith('/api/admin/')) {
-        if (!hasDb(env)) {
-          return json({ error: 'D1 database binding (DB) is required' }, 503);
-        }
+        if (!hasDb(env)) return json({ error: 'D1 database binding (DB) is required' }, 503);
         const session = await requireAdmin(request, env);
         if (!session) return json({ error: 'Unauthorized' }, 401);
 
         if (method === 'PUT' && path === '/api/admin/branding') {
           const b = await request.json().catch(() => ({}));
           for (const field of ['logoUrl', 'splashBgUrl', 'homeBgUrl', 'discordUrl', 'websiteUrl', 'supportUrl']) {
-            if (b[field] && !isSafeHttpUrl(b[field])) {
-              return json({ error: `HTTPS URL required for ${field}` }, 400);
+            if (b[field] && !isSafeHttpsUrl(b[field])) {
+              return json({ error: `يجب استخدام رابط HTTPS آمن في ${field}` }, 400);
             }
           }
           await env.DB.prepare(`
@@ -508,10 +621,37 @@ export default {
           return json({ ok: true, version });
         }
 
-        if (method === 'POST' && path === '/api/admin/files/upload') {
-          if (!hasR2(env)) {
-            return json({ error: 'اربط مخزن R2 باسم GAME_FILES أولًا من إعدادات Cloudflare' }, 503);
+        // NO-R2 FREE SOLUTION: Register direct HTTPS link (e.g. GitHub Releases — free up to 2GB!)
+        if (method === 'POST' && path === '/api/admin/files/link') {
+          const body = await request.json().catch(() => ({}));
+          const relPath = normalizeSafePath(String(body.relativePath || ''));
+          const extUrl = String(body.externalUrl || '').trim();
+          if (!isSafeHttpsUrl(extUrl)) {
+            return json({ error: 'أدخل رابط HTTPS مباشر صحيح (مثال: رابط GitHub Releases)' }, 400);
           }
+          const sha256 = String(body.sha256 || '').trim().toLowerCase();
+          if (!isValidSha256(sha256)) {
+            return json({ error: 'بصمة SHA-256 غير صحيحة (اختر الملف من الزر بالأعلى لحسابها تلقائيًا)' }, 400);
+          }
+          const sizeBytes = Math.max(1, Number(body.sizeBytes || 0));
+          const fileType = body.fileType === 'APK' ? 'APK' : 'DATA';
+          const versionTag = String(body.versionTag || '1.0.0');
+
+          await env.DB.prepare(`
+            INSERT INTO manifest_files (path, sha256, size_bytes, file_type, required, version_tag, external_url, storage_mode, updated_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?, 'EXTERNAL', ?)
+            ON CONFLICT(path) DO UPDATE SET
+              sha256 = excluded.sha256, size_bytes = excluded.size_bytes,
+              file_type = excluded.file_type, version_tag = excluded.version_tag,
+              external_url = excluded.external_url, storage_mode = 'EXTERNAL',
+              updated_at = excluded.updated_at
+          `).bind(relPath, sha256, sizeBytes, fileType, versionTag, extUrl, new Date().toISOString()).run();
+
+          return json({ ok: true, path: relPath, storageMode: 'EXTERNAL' });
+        }
+
+        // Direct upload: uses R2 if bound, otherwise stores files up to 2MB directly in D1!
+        if (method === 'POST' && path === '/api/admin/files/upload') {
           const form = await request.formData();
           const file = form.get('file');
           if (!file || typeof file === 'string') return json({ error: 'No file uploaded' }, 400);
@@ -521,18 +661,30 @@ export default {
           const buf = await file.arrayBuffer();
           const hash = await sha256Hex(buf);
 
-          await env.GAME_FILES.put(relPath, buf, {
-            httpMetadata: { contentType: 'application/octet-stream' },
-          });
+          let mode = 'D1';
+          if (hasR2(env)) {
+            await env.GAME_FILES.put(relPath, buf, { httpMetadata: { contentType: 'application/octet-stream' } });
+            mode = 'R2';
+          } else {
+            if (buf.byteLength > D1_MAX_DIRECT_UPLOAD_BYTES) {
+              return json({
+                error: 'الملف أكبر من 2 MB. ارفعه مجانًا على GitHub Releases (بدون بطاقة بنكية) والصق رابطه المباشر في قسم «إضافة رابط مباشر» بالأعلى!',
+              }, 413);
+            }
+            await storeFileInD1(env, relPath, buf);
+          }
+
           await env.DB.prepare(`
-            INSERT INTO manifest_files (path, sha256, size_bytes, file_type, required, version_tag, updated_at)
-            VALUES (?, ?, ?, ?, 1, ?, ?)
+            INSERT INTO manifest_files (path, sha256, size_bytes, file_type, required, version_tag, external_url, storage_mode, updated_at)
+            VALUES (?, ?, ?, ?, 1, ?, NULL, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
               sha256 = excluded.sha256, size_bytes = excluded.size_bytes,
-              file_type = excluded.file_type, version_tag = excluded.version_tag, updated_at = excluded.updated_at
-          `).bind(relPath, hash, buf.byteLength, fileType, versionTag, new Date().toISOString()).run();
+              file_type = excluded.file_type, version_tag = excluded.version_tag,
+              external_url = NULL, storage_mode = excluded.storage_mode,
+              updated_at = excluded.updated_at
+          `).bind(relPath, hash, buf.byteLength, fileType, versionTag, mode, new Date().toISOString()).run();
 
-          return json({ ok: true, path: relPath, sha256: hash, sizeBytes: buf.byteLength });
+          return json({ ok: true, path: relPath, sha256: hash, sizeBytes: buf.byteLength, storageMode: mode });
         }
 
         if (method === 'GET' && path === '/api/admin/files') {
@@ -544,6 +696,7 @@ export default {
           const body = await request.json().catch(() => ({}));
           const key = normalizeSafePath(String(body.path || ''));
           if (hasR2(env)) await env.GAME_FILES.delete(key);
+          await env.DB.prepare('DELETE FROM d1_file_chunks WHERE path = ?').bind(key).run();
           await env.DB.prepare('DELETE FROM manifest_files WHERE path = ?').bind(key).run();
           return json({ ok: true });
         }
@@ -551,7 +704,7 @@ export default {
         if (method === 'POST' && path === '/api/admin/news') {
           const n = await request.json().catch(() => ({}));
           const id = n.id ? String(n.id) : crypto.randomUUID();
-          if (n.imageUrl && !isSafeHttpUrl(n.imageUrl)) return json({ error: 'HTTPS imageUrl required' }, 400);
+          if (n.imageUrl && !isSafeHttpsUrl(n.imageUrl)) return json({ error: 'HTTPS imageUrl required' }, 400);
           await env.DB.prepare(`
             INSERT INTO news (id, title_ar, title_en, body_ar, body_en, category, image_url, pinned, published_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -595,39 +748,38 @@ const ADMIN_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>لوحة إدارة ميامي ار بي — Cloudflare</title>
+  <title>لوحة إدارة ميامي ار بي — بدون R2</title>
   <style>
-    :root { --bg:#0a0d13; --card:rgba(16,22,32,0.9); --border:rgba(255,255,255,0.14); --orange:#ff7a00; --orange2:#ffae1f; --green:#2fe07d; --red:#ff5757; --warn:#ffb74d; --text:#f6f8fc; --muted:#98a3b5; }
+    :root { --bg:#0a0d13; --card:rgba(16,22,32,0.92); --border:rgba(255,255,255,0.14); --orange:#ff7a00; --orange2:#ffae1f; --green:#2fe07d; --red:#ff5757; --warn:#ffb74d; --text:#f6f8fc; --muted:#98a3b5; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif; }
-    body { margin:0; background:radial-gradient(circle at top right,#21160f,var(--bg) 55%); color:var(--text); min-height:100vh; padding:20px; }
+    body { margin:0; background:radial-gradient(circle at top right,#21160f,var(--bg) 55%); color:var(--text); min-height:100vh; padding:18px; }
     .container { max-width:980px; margin:0 auto; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:20px; margin-bottom:16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:18px; margin-bottom:14px; }
     .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; }
     input,select,textarea { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:#0c1018; color:var(--text); margin-top:4px; }
     label { font-size:13px; color:var(--muted); display:block; margin-bottom:8px; }
     button { border:0; border-radius:12px; padding:11px 18px; font-weight:700; cursor:pointer; background:linear-gradient(90deg,var(--orange),var(--orange2)); color:#140b02; }
     button.secondary { background:rgba(255,255,255,0.09); color:var(--text); border:1px solid var(--border); }
-    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+    table { width:100%; border-collapse:collapse; font-size:12px; margin-top:10px; }
     th,td { border-bottom:1px solid var(--border); padding:8px; text-align:right; word-break:break-all; }
     .ok { color:var(--green); margin-top:8px; font-size:13px; }
     .err { color:var(--red); margin-top:8px; font-size:13px; }
-    .warn { color:var(--warn); background:rgba(255,183,77,0.12); border:1px solid rgba(255,183,77,0.35); border-radius:12px; padding:10px 14px; margin-bottom:14px; font-size:13px; }
+    .tip { color:var(--muted); font-size:12px; background:rgba(47,224,125,0.08); border:1px solid rgba(47,224,125,0.28); border-radius:10px; padding:9px 12px; margin-bottom:10px; }
     .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; margin-left:8px; border:1px solid var(--border); }
     .hidden { display:none; }
   </style>
 </head>
 <body>
 <div class="container">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-    <h1>لوحة إدارة ميامي ار بي (Cloudflare)</h1>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+    <h1 style="margin:0;font-size:22px">لوحة إدارة ميامي ار بي</h1>
     <button id="logoutBtn" class="secondary hidden">خروج</button>
   </div>
-  <div id="statusBar" class="card">
+  <div class="card">
     <span id="dbBadge" class="badge">D1: ...</span>
-    <span id="r2Badge" class="badge">R2: ...</span>
-    <span class="badge">السيرفر: 45.154.98.154:7793</span>
+    <span id="modeBadge" class="badge" style="color:var(--green)">التخزين: GitHub Releases + D1 (مجاني بدون بطاقة)</span>
+    <span class="badge">45.154.98.154:7793</span>
   </div>
-  <div id="bindWarn" class="warn hidden"></div>
   <div id="authCard" class="card">
     <h2 id="authTitle">تسجيل الدخول</h2>
     <p id="authSub" style="color:var(--muted);font-size:13px"></p>
@@ -663,14 +815,29 @@ const ADMIN_HTML = `<!doctype html>
       <button id="pubVerBtn">نشر الإصدار</button><div id="verMsg"></div>
     </div>
     <div class="card">
-      <h2>رفع ملف أو تحديث APK إلى R2</h2>
+      <h2>إضافة تحديث برابط مباشر (GitHub Releases — مجاني 100% بدون R2!)</h2>
+      <div class="tip">ارفع ملف الـ APK أو ملفات المودات مجانًا في <b>GitHub → Releases</b> (يدعم حتى 2 GB بدون بطاقة بنكية!)، ثم اختر نفس الملف هنا لحساب بصمة <b>SHA-256</b> والحجم تلقائيًا، والصق رابط التحميل المباشر.</div>
       <div class="row">
-        <label>الملف<input id="fInput" type="file"/></label>
-        <label>المسار<input id="fPath" placeholder="updates/miami-rp.apk"/></label>
-        <label>النوع<select id="fType"><option value="DATA">ملف لعبة (DATA)</option><option value="APK">تحديث لانشر (APK)</option></select></label>
+        <label>اختر الملف لحساب SHA-256 تلقائيًا (لا يُرفع!)<input id="hashFile" type="file"/></label>
+        <label>المسار داخل اللانشر<input id="lPath" placeholder="updates/miami-rp.apk"/></label>
+        <label>النوع<select id="lType"><option value="APK">تحديث لانشر (APK)</option><option value="DATA">ملف لعبة (DATA)</option></select></label>
       </div>
-      <button id="upBtn">رفع وحساب SHA-256</button><div id="upMsg"></div>
-      <table id="filesTbl"><thead><tr><th>المسار</th><th>الحجم</th><th>SHA-256</th></tr></thead><tbody></tbody></table>
+      <div class="row">
+        <label>رابط التحميل المباشر (HTTPS من GitHub Releases)<input id="lUrl" placeholder="https://github.com/.../releases/download/v1.1.0/miami-rp.apk"/></label>
+        <label>SHA-256 (يُحسب تلقائيًا)<input id="lSha"/></label>
+        <label>الحجم بالبايت (يُحسب تلقائيًا)<input id="lSize" type="number"/></label>
+      </div>
+      <button id="linkBtn">إضافة التحديث إلى Manifest</button><div id="linkMsg"></div>
+    </div>
+    <div class="card">
+      <h2>رفع ملف صغير مباشرة إلى D1 (حتى 2 MB — بدون R2)</h2>
+      <div class="row">
+        <label>الملف الصغير<input id="fInput" type="file"/></label>
+        <label>المسار<input id="fPath" placeholder="config/server.cfg"/></label>
+        <label>النوع<select id="fType"><option value="DATA">ملف لعبة (DATA)</option><option value="APK">APK</option></select></label>
+      </div>
+      <button id="upBtn">رفع مباشر</button><div id="upMsg"></div>
+      <table id="filesTbl"><thead><tr><th>المسار</th><th>المصدر</th><th>الحجم</th><th>SHA-256</th></tr></thead><tbody></tbody></table>
     </div>
     <div class="card">
       <h2>نشر خبر</h2>
@@ -692,16 +859,25 @@ const ADMIN_HTML = `<!doctype html>
   const $ = (id) => document.getElementById(id);
   const msg = (id, t, ok = true) => { $(id).className = ok ? 'ok' : 'err'; $(id).textContent = t; };
   const hdr = (extra = {}) => Object.assign({ Authorization: 'Bearer ' + token }, extra);
+
+  $('hashFile').onchange = async () => {
+    const f = $('hashFile').files[0]; if (!f) return;
+    msg('linkMsg', 'جارٍ حساب بصمة SHA-256 داخل المتصفح...');
+    const buf = await f.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', buf);
+    const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2,'0')).join('');
+    $('lSha').value = hex;
+    $('lSize').value = f.size;
+    if (!$('lPath').value) $('lPath').value = f.name.endsWith('.apk') ? ('updates/' + f.name) : ('data/' + f.name);
+    if (f.name.endsWith('.apk')) $('lType').value = 'APK';
+    msg('linkMsg', 'تم حساب SHA-256 والحجم بنجاح! الصق رابط GitHub Releases واضغط إضافة.');
+  };
+
   (async () => {
     const d = await (await fetch('/api/admin/auth/status')).json();
-    $('dbBadge').textContent = 'D1: ' + (d.dbConnected ? 'متصل' : 'غير مربوط');
+    $('dbBadge').textContent = 'D1: ' + (d.dbConnected ? 'متصل ✓' : 'غير مربوط');
     $('dbBadge').style.color = d.dbConnected ? 'var(--green)' : 'var(--warn)';
-    $('r2Badge').textContent = 'R2: ' + (d.r2Connected ? 'متصل' : 'غير مربوط');
-    $('r2Badge').style.color = d.r2Connected ? 'var(--green)' : 'var(--warn)';
-    if (!d.dbConnected || !d.r2Connected) {
-      $('bindWarn').classList.remove('hidden');
-      $('bindWarn').textContent = 'الباك إند يعمل الآن بنجاح! لتفعيل الحفظ ورفع التحديثات، اربط قاعدة بيانات D1 باسم DB ومخزن R2 باسم GAME_FILES من إعدادات Cloudflare Worker (Settings → Bindings).';
-    }
+    if (d.r2Connected) $('modeBadge').textContent = 'التخزين: R2 + GitHub Releases + D1';
     configured = d.configured;
     if (!configured && d.dbConnected) {
       $('authTitle').textContent = 'إعداد كلمة مرور الإدارة لأول مرة';
@@ -709,6 +885,7 @@ const ADMIN_HTML = `<!doctype html>
       $('authBtn').textContent = 'حفظ والدخول';
     }
   })();
+
   $('authBtn').onclick = async () => {
     const r = await fetch(configured ? '/api/admin/auth/login' : '/api/admin/auth/bootstrap', {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:$('pw').value})
@@ -730,7 +907,7 @@ const ADMIN_HTML = `<!doctype html>
     const tb = $('filesTbl').querySelector('tbody'); tb.innerHTML='';
     files.forEach(f => {
       const tr = document.createElement('tr');
-      [f.path, (f.size_bytes/1048576).toFixed(2)+' MB', f.sha256.slice(0,18)+'…'].forEach(v => {
+      [f.path, f.external_url ? 'رابط خارجي' : (f.storage_mode || 'D1'), (f.size_bytes/1048576).toFixed(2)+' MB', f.sha256.slice(0,16)+'…'].forEach(v => {
         const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
       });
       tb.appendChild(tr);
@@ -750,12 +927,21 @@ const ADMIN_HTML = `<!doctype html>
     });
     msg('verMsg', r.ok ? 'تم نشر الإصدار بنجاح' : 'خطأ', r.ok);
   };
+  $('linkBtn').onclick = async () => {
+    const r = await fetch('/api/admin/files/link', {
+      method:'POST', headers:hdr({'Content-Type':'application/json'}),
+      body:JSON.stringify({ relativePath:$('lPath').value, externalUrl:$('lUrl').value, sha256:$('lSha').value, sizeBytes:Number($('lSize').value), fileType:$('lType').value, versionTag:$('bVer').value||'1.0.0' })
+    });
+    const d = await r.json();
+    msg('linkMsg', r.ok ? 'تمت إضافة التحديث بنجاح بدون R2!' : (d.error||'خطأ'), r.ok);
+    if (r.ok) load();
+  };
   $('upBtn').onclick = async () => {
     const f = $('fInput').files[0]; if (!f) return msg('upMsg', 'اختر ملفًا', false);
     const fd = new FormData(); fd.append('file', f); fd.append('relativePath', $('fPath').value || f.name); fd.append('fileType', $('fType').value); fd.append('versionTag', $('bVer').value || '1.0.0');
     const r = await fetch('/api/admin/files/upload', { method:'POST', headers:hdr(), body:fd });
     const d = await r.json();
-    msg('upMsg', r.ok ? 'تم الرفع إلى R2 بنجاح' : (d.error||'خطأ'), r.ok);
+    msg('upMsg', r.ok ? 'تم الرفع إلى D1 بنجاح!' : (d.error||'خطأ'), r.ok);
     if (r.ok) load();
   };
   $('newsBtn').onclick = async () => {
