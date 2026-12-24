@@ -1,0 +1,24 @@
+2026-12-24T20:41:55.461Z	Initializing build environment...
+2026-12-24T20:42:00.845Z	Success: Finished initializing build environment
+2026-12-24T20:42:01.617Z	Cloning repository...
+2026-12-24T20:42:02.745Z	No build output detected to cache. Skipping.
+2026-12-24T20:42:02.745Z	No dependencies detected to cache. Skipping.
+2026-12-24T20:42:02.747Z	Detected the following tools from environment: 
+2026-12-24T20:42:02.957Z	Executing user deploy command: npx wrangler deploy
+2026-12-24T20:42:04.117Z	npm warn exec The following package was not found and will be installed: wrangler@4.177.0
+2026-12-24T20:42:15.204Z	
+2026-12-24T20:42:15.205Z	 ⛅️ wrangler 4.177.0
+2026-12-24T20:42:15.205Z	────────────────────
+2026-12-24T20:42:16.094Z	Total Upload: 48.85 KiB / gzip: 11.66 KiB
+2026-12-24T20:42:17.145Z	Your Worker has access to the following bindings:
+2026-12-24T20:42:17.146Z	Binding                                                             Resource                  
+2026-12-24T20:42:17.146Z	env.PUBLIC_BASE_URL ("https://miami-rp.amklgmalz.workers.dev")      Environment Variable      
+2026-12-24T20:42:17.146Z	
+2026-12-24T20:42:17.146Z	Uploaded miami-rp (1.21 sec)
+2026-12-24T20:42:17.565Z	Deployed miami-rp triggers (0.42 sec)
+2026-12-24T20:42:17.565Z	  https://miami-rp.amklgmalz.workers.dev
+2026-12-24T20:42:17.565Z	Current Version ID: c58877bf-c0b8-421f-bce1-1a395babe704
+2026-12-24T20:42:17.567Z	
+2026-12-24T20:42:17.567Z	Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+2026-12-24T20:42:17.636Z	Success: Deploy command completed
+2026-12-24T20:42:17.849Z	✨ Success! Build completed.

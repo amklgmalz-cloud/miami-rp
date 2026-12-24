@@ -129,10 +129,28 @@ function hasR2(env) {
   return Boolean(env && env.GAME_FILES && typeof env.GAME_FILES.get === 'function');
 }
 
-// Auto-migrates existing D1 databases created before external_url / d1_file_chunks were added
+// Auto-initializes and migrates D1 schema (so the Worker works even if schema.sql wasn't pasted manually)
 let schemaReady = false;
 async function ensureSchemaUpgraded(env) {
   if (!hasDb(env) || schemaReady) return;
+  const ddlStatements = [
+    'CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY CHECK (id = 1), salt_hex TEXT NOT NULL, password_hash_hex TEXT NOT NULL, iterations INTEGER NOT NULL DEFAULT 100000, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS branding (id INTEGER PRIMARY KEY CHECK (id = 1), server_name TEXT NOT NULL, server_host TEXT NOT NULL, server_port INTEGER NOT NULL, logo_url TEXT, splash_bg_url TEXT, home_bg_url TEXT, discord_url TEXT NOT NULL, website_url TEXT NOT NULL, support_url TEXT NOT NULL, latest_version TEXT NOT NULL)',
+    "CREATE TABLE IF NOT EXISTS versions (version TEXT PRIMARY KEY, release_type TEXT NOT NULL, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, notes_ar TEXT NOT NULL, notes_en TEXT NOT NULL, min_app_version TEXT NOT NULL DEFAULT '1.0.0', released_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS manifest_files (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, file_type TEXT NOT NULL DEFAULT 'DATA', required INTEGER NOT NULL DEFAULT 1, version_tag TEXT NOT NULL, external_url TEXT, storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL', updated_at TEXT NOT NULL)",
+    'CREATE TABLE IF NOT EXISTS d1_file_chunks (path TEXT NOT NULL, chunk_index INTEGER NOT NULL, data_base64 TEXT NOT NULL, PRIMARY KEY (path, chunk_index))',
+    'CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, body_ar TEXT NOT NULL, body_en TEXT NOT NULL, category TEXT NOT NULL, image_url TEXT, pinned INTEGER NOT NULL DEFAULT 0, published_at TEXT NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, manifest_version TEXT NOT NULL, file_path TEXT, error_detail TEXT, app_version TEXT, created_at TEXT NOT NULL)',
+  ];
+  let allCreated = true;
+  for (const sql of ddlStatements) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch (_) {
+      allCreated = false;
+    }
+  }
   try {
     await env.DB.prepare('ALTER TABLE manifest_files ADD COLUMN external_url TEXT').run();
   } catch (_) {}
@@ -141,10 +159,21 @@ async function ensureSchemaUpgraded(env) {
   } catch (_) {}
   try {
     await env.DB.prepare(
-      'CREATE TABLE IF NOT EXISTS d1_file_chunks (path TEXT NOT NULL, chunk_index INTEGER NOT NULL, data_base64 TEXT NOT NULL, PRIMARY KEY (path, chunk_index))',
+      'INSERT OR IGNORE INTO branding (id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url, discord_url, website_url, support_url, latest_version) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)',
+    ).bind(
+      1,
+      DEFAULT_BRANDING.serverName,
+      DEFAULT_BRANDING.serverHost,
+      DEFAULT_BRANDING.serverPort,
+      DEFAULT_BRANDING.discordUrl,
+      DEFAULT_BRANDING.websiteUrl,
+      DEFAULT_BRANDING.supportUrl,
+      DEFAULT_BRANDING.latestManifestVersion,
     ).run();
-  } catch (_) {}
-  schemaReady = true;
+  } catch (_) {
+    allCreated = false;
+  }
+  if (allCreated) schemaReady = true;
 }
 
 async function isAdminConfigured(env) {
@@ -280,6 +309,7 @@ export default {
           ok: true,
           service: 'miami-rp-launcher-api',
           dbConnected: hasDb(env),
+          schemaReady,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
