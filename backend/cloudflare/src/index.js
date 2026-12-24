@@ -296,8 +296,13 @@ export default {
     try {
       await ensureSchemaUpgraded(env);
 
+      // ---------- Root ----------
+      if (method === 'GET' && path === '/') {
+        return json({ ok: true, service: 'miami-rp' });
+      }
+
       // ---------- Admin HTML UI ----------
-      if (method === 'GET' && (path === '/' || path === '/admin')) {
+      if (method === 'GET' && path === '/admin') {
         return new Response(ADMIN_HTML, {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',

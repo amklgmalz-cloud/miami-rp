@@ -225,14 +225,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
             delay(320)
 
-            val shouldPromptUpdate = manifest != null && deltaFiles.isNotEmpty() &&
-                (prefs.autoUpdateEnabled || manifest.releaseType.equals("mandatory", true) || manifest.releaseType.equals("urgent", true))
+            val isMandatoryOrUrgent = manifest != null &&
+                (manifest.releaseType.equals("mandatory", true) || manifest.releaseType.equals("urgent", true))
+            val shouldAutoDownload = manifest != null && deltaFiles.isNotEmpty() &&
+                (prefs.autoUpdateEnabled || isMandatoryOrUrgent)
 
             _uiState.update {
                 it.copy(
                     destination = LauncherDestination.HOME,
-                    showUpdateDialog = shouldPromptUpdate,
+                    showUpdateDialog = false,
                 )
+            }
+
+            if (shouldAutoDownload) {
+                startUpdateDownload(deltaFiles)
             }
 
             startServerStatusPolling()
@@ -465,7 +471,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openManualInstallLink() {
-        val url = _uiState.value.branding?.websiteUrl ?: _uiState.value.preferences.apiBaseUrl
+        val url = _uiState.value.branding?.websiteUrl ?: LauncherConfig.DEFAULT_DISCORD_URL
         openExternalUrl(url)
     }
 
@@ -537,11 +543,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsStore.setAutoUpdate(enabled) }
     }
 
-    fun saveEndpoints(apiUrl: String, host: String, port: Int): Boolean {
-        val normalized = SecurityUtils.normalizeApiBaseUrl(apiUrl) ?: return false
+    fun saveServerAddress(host: String, port: Int): Boolean {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty() || port !in 1..65535) return false
         viewModelScope.launch {
-            prefsStore.setApiBaseUrl(normalized)
-            prefsStore.setServerAddress(host.trim(), port.coerceIn(1, 65535))
+            prefsStore.setServerAddress(cleanHost, port)
             refreshServerStatusNow()
         }
         return true

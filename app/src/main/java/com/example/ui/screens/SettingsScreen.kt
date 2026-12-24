@@ -72,7 +72,7 @@ fun SettingsScreen(
     onSetLanguage: (AppLanguage) -> Unit,
     onSavePlayerName: (String) -> Boolean,
     onSetAutoUpdate: (Boolean) -> Unit,
-    onSaveEndpoints: (apiUrl: String, host: String, port: Int) -> Boolean,
+    onSaveServerAddress: (host: String, port: Int) -> Boolean,
     onCheckAndRepair: () -> Unit,
     onClearCache: () -> Unit,
     onOpenVersionHistory: () -> Unit,
@@ -86,7 +86,6 @@ fun SettingsScreen(
     var nameInput by remember(state.preferences.playerName) { mutableStateOf(state.preferences.playerName) }
     var nameError by remember { mutableStateOf(false) }
 
-    var apiInput by remember(state.preferences.apiBaseUrl) { mutableStateOf(state.preferences.apiBaseUrl) }
     var hostInput by remember(state.preferences.serverHost) { mutableStateOf(state.preferences.serverHost) }
     var portInput by remember(state.preferences.serverPort) { mutableStateOf(state.preferences.serverPort.toString()) }
     var endpointSaved by remember { mutableStateOf(false) }
@@ -284,63 +283,53 @@ fun SettingsScreen(
                     }
                 }
 
-                // Backend & Server Connection
+                // SA-MP Server Connection (Update backend URL is intentionally hidden and managed automatically)
                 item(key = "endpoints_card") {
                     GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = apiInput,
-                                onValueChange = {
-                                    apiInput = it
-                                    endpointError = false
-                                    endpointSaved = false
-                                },
-                                label = { Text(strings.apiEndpointLabel) },
-                                singleLine = true,
-                                colors = textFieldColors,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = hostInput,
                                     onValueChange = {
                                         hostInput = it
+                                        endpointError = false
                                         endpointSaved = false
                                     },
                                     label = { Text(strings.serverAddressLabel) },
                                     singleLine = true,
                                     colors = textFieldColors,
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1.5f),
+                                    modifier = Modifier.weight(1.5f).testTag("settings_server_host_input"),
                                 )
                                 OutlinedTextField(
                                     value = portInput,
                                     onValueChange = {
                                         portInput = it.filter { ch -> ch.isDigit() }.take(5)
+                                        endpointError = false
                                         endpointSaved = false
                                     },
                                     label = { Text("Port") },
                                     singleLine = true,
                                     colors = textFieldColors,
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(0.7f),
+                                    modifier = Modifier.weight(0.7f).testTag("settings_server_port_input"),
                                 )
                             }
                             OrangeGradientButton(
                                 text = strings.save,
                                 onClick = {
                                     val port = portInput.toIntOrNull() ?: 7793
-                                    val ok = onSaveEndpoints(apiInput, hostInput, port)
+                                    val ok = onSaveServerAddress(hostInput, port)
                                     endpointError = !ok
                                     endpointSaved = ok
                                 },
                                 height = 48.dp,
                                 modifier = Modifier.fillMaxWidth(),
+                                testTag = "settings_save_server_button",
                             )
                             if (endpointError) {
                                 Text(
-                                    text = "HTTPS URL required (or localhost / 10.0.2.2 for local testing)",
+                                    text = if (strings.isArabic) "أدخل عنوان سيرفر ومنفذ صحيحين (1–65535)" else "Enter a valid server host and port (1–65535)",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = StatusOfflineRed,
                                 )

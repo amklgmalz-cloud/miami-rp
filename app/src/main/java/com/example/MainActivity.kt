@@ -145,7 +145,7 @@ fun HorizonLauncherApp(
                         onSetLanguage = { viewModel.setLanguage(it) },
                         onSavePlayerName = { viewModel.savePlayerName(it) },
                         onSetAutoUpdate = { viewModel.setAutoUpdate(it) },
-                        onSaveEndpoints = { api, host, port -> viewModel.saveEndpoints(api, host, port) },
+                        onSaveServerAddress = { host, port -> viewModel.saveServerAddress(host, port) },
                         onCheckAndRepair = { viewModel.openRepairDialogAndScan() },
                         onClearCache = { viewModel.clearCache() },
                         onOpenVersionHistory = { viewModel.openVersionHistoryDialog() },
