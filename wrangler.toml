@@ -1,0 +1,19 @@
+name = "miami-rp"
+main = "backend/cloudflare/src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+PUBLIC_BASE_URL = ""
+
+# بعد إنشاء قاعدة بيانات D1 باسم miami-rp-db في Cloudflare،
+# احذف علامة # من الأسطر التالية وضع database_id الخاص بك (أو اربطها من لوحة Cloudflare > Bindings باسم DB):
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "miami-rp-db"
+# database_id = "PUT_YOUR_REAL_D1_DATABASE_ID_HERE"
+
+# بعد إنشاء مخزن R2 باسم miami-rp-files في Cloudflare،
+# احذف علامة # من الأسطر التالية (أو اربطه من لوحة Cloudflare > Bindings باسم GAME_FILES):
+# [[r2_buckets]]
+# binding = "GAME_FILES"
+# bucket_name = "miami-rp-files"

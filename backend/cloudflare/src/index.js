@@ -1,14 +1,26 @@
 /**
- * Miami RP (ميامي ار بي) — Cloudflare Workers + D1 + R2 Launcher Backend
- * Zero-dependency Edge Worker serving:
- * - Public LauncherAPI (/api/v1/branding, /status, /manifest, /news, /versions, /files/*, /telemetry/download)
- * - HTTP Range (206) resumable streaming directly from R2
- * - Web Crypto SHA-256 verification + PBKDF2 admin password hashing + SHA-256 session tokens
- * - Built-in RTL Arabic Admin Panel at /admin
+ * Miami RP (ميامي ار بي) — Cloudflare Workers Backend
+ * Works out-of-the-box on Cloudflare Workers immediately, and automatically enables
+ * full persistent CRUD, Admin Auth, and R2 Range file streaming once D1 (binding: DB)
+ * and R2 (binding: GAME_FILES) are attached in Cloudflare Dashboard → Settings → Bindings
+ * (or uncommented in root wrangler.toml).
  */
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
+
+const DEFAULT_BRANDING = {
+  serverName: 'ميامي ار بي',
+  serverHost: '45.154.98.154',
+  serverPort: 7793,
+  logoUrl: null,
+  splashBgUrl: null,
+  homeBgUrl: null,
+  discordUrl: 'https://discord.gg/pQWK9BeSw',
+  websiteUrl: 'https://discord.gg/pQWK9BeSw',
+  supportUrl: 'https://discord.gg/pQWK9BeSw',
+  latestManifestVersion: '1.0.0',
+};
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -83,9 +95,17 @@ function getBaseUrl(request, env) {
   return `${u.protocol}//${u.host}`;
 }
 
-// ---------- Admin Auth Helpers ----------
+function hasDb(env) {
+  return Boolean(env && env.DB && typeof env.DB.prepare === 'function');
+}
+
+function hasR2(env) {
+  return Boolean(env && env.GAME_FILES && typeof env.GAME_FILES.get === 'function');
+}
+
 async function isAdminConfigured(env) {
   if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.trim().length > 0) return true;
+  if (!hasDb(env)) return false;
   const row = await env.DB.prepare('SELECT id FROM admin_auth WHERE id = 1').first();
   return Boolean(row);
 }
@@ -98,6 +118,7 @@ async function verifyAdminPassword(candidate, env) {
     const b = await sha256Hex(enc.encode(env.ADMIN_PASSWORD));
     return timingSafeEqualHex(a, b);
   }
+  if (!hasDb(env)) return false;
   const row = await env.DB.prepare(
     'SELECT salt_hex, password_hash_hex, iterations FROM admin_auth WHERE id = 1',
   ).first();
@@ -119,6 +140,7 @@ async function createSession(env) {
 }
 
 async function requireAdmin(request, env) {
+  if (!hasDb(env)) return null;
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
@@ -176,32 +198,52 @@ export default {
         });
       }
 
+      // ---------- Health / Bindings Status ----------
+      if (method === 'GET' && path === '/api/v1/health') {
+        return json({
+          ok: true,
+          service: 'miami-rp-launcher-api',
+          dbConnected: hasDb(env),
+          r2Connected: hasR2(env),
+          server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
+        });
+      }
+
       // ---------- Public LauncherAPI v1 ----------
       if (method === 'GET' && path === '/api/v1/branding') {
+        if (!hasDb(env)) return json(DEFAULT_BRANDING);
         const row = await env.DB.prepare('SELECT * FROM branding WHERE id = 1').first();
         return json({
-          serverName: row?.server_name || 'ميامي ار بي',
-          serverHost: row?.server_host || '45.154.98.154',
-          serverPort: row?.server_port || 7793,
+          serverName: row?.server_name || DEFAULT_BRANDING.serverName,
+          serverHost: row?.server_host || DEFAULT_BRANDING.serverHost,
+          serverPort: row?.server_port || DEFAULT_BRANDING.serverPort,
           logoUrl: row?.logo_url || null,
           splashBgUrl: row?.splash_bg_url || null,
           homeBgUrl: row?.home_bg_url || null,
-          discordUrl: row?.discord_url || 'https://discord.gg/pQWK9BeSw',
-          websiteUrl: row?.website_url || 'https://discord.gg/pQWK9BeSw',
-          supportUrl: row?.support_url || 'https://discord.gg/pQWK9BeSw',
-          latestManifestVersion: row?.latest_version || '1.0.0',
+          discordUrl: row?.discord_url || DEFAULT_BRANDING.discordUrl,
+          websiteUrl: row?.website_url || DEFAULT_BRANDING.websiteUrl,
+          supportUrl: row?.support_url || DEFAULT_BRANDING.supportUrl,
+          latestManifestVersion: row?.latest_version || DEFAULT_BRANDING.latestManifestVersion,
         });
       }
 
       if (method === 'GET' && path === '/api/v1/server/status') {
-        const brand = await env.DB.prepare('SELECT server_name, server_host, server_port FROM branding WHERE id = 1').first();
-        // Cloudflare Workers do not support raw UDP sockets directly.
-        // Android app performs direct UDP SA-MP query to 45.154.98.154:7793 from the player device.
+        let brand = DEFAULT_BRANDING;
+        if (hasDb(env)) {
+          const row = await env.DB.prepare('SELECT server_name, server_host, server_port FROM branding WHERE id = 1').first();
+          if (row) {
+            brand = {
+              serverName: row.server_name,
+              serverHost: row.server_host,
+              serverPort: row.server_port,
+            };
+          }
+        }
         return json({
           online: false,
-          serverName: brand?.server_name || 'ميامي ار بي',
-          host: brand?.server_host || '45.154.98.154',
-          port: brand?.server_port || 7793,
+          serverName: brand.serverName,
+          host: brand.serverHost,
+          port: brand.serverPort,
           players: 0,
           maxPlayers: 0,
           gamemode: '',
@@ -211,6 +253,22 @@ export default {
       }
 
       if (method === 'GET' && path === '/api/v1/manifest') {
+        if (!hasDb(env)) {
+          return json({
+            version: '1.0.0',
+            minAppVersion: '1.0.0',
+            releaseType: 'optional',
+            titleAr: 'ميامي ار بي',
+            titleEn: 'Miami RP',
+            notesAr: 'الخادم جاهز. اربط قاعدة بيانات D1 ومخزن R2 لإضافة ملفات التحديثات.',
+            notesEn: 'Backend is live. Bind D1 (DB) and R2 (GAME_FILES) to publish updates.',
+            totalSizeBytes: 0,
+            releasedAt: new Date().toISOString(),
+            files: [],
+            signature: null,
+            publicKey: null,
+          });
+        }
         const brand = await env.DB.prepare('SELECT latest_version FROM branding WHERE id = 1').first();
         const latestVer = brand?.latest_version || '1.0.0';
         const verRow = (await env.DB.prepare('SELECT * FROM versions WHERE version = ?').bind(latestVer).first()) ||
@@ -245,6 +303,7 @@ export default {
       }
 
       if (method === 'GET' && path === '/api/v1/news') {
+        if (!hasDb(env)) return json([]);
         const res = await env.DB.prepare('SELECT * FROM news ORDER BY pinned DESC, published_at DESC').all();
         return json(
           (res.results || []).map((r) => ({
@@ -262,6 +321,7 @@ export default {
       }
 
       if (method === 'GET' && path === '/api/v1/versions') {
+        if (!hasDb(env)) return json([]);
         const res = await env.DB.prepare('SELECT * FROM versions ORDER BY released_at DESC').all();
         const totalRow = await env.DB.prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM manifest_files').first();
         const totalBytes = totalRow?.total || 0;
@@ -278,6 +338,9 @@ export default {
       }
 
       if (method === 'GET' && path.startsWith('/api/v1/files/')) {
+        if (!hasR2(env)) {
+          return json({ error: 'R2 bucket GAME_FILES is not bound yet' }, 503);
+        }
         const rawRel = decodeURIComponent(path.slice('/api/v1/files/'.length));
         const key = normalizeSafePath(rawRel);
         const rangeHeader = request.headers.get('Range');
@@ -317,6 +380,7 @@ export default {
       }
 
       if (method === 'POST' && path === '/api/v1/telemetry/download') {
+        if (!hasDb(env)) return json({ ok: true, persisted: false });
         const body = await request.json().catch(() => ({}));
         const allowed = ['download_complete', 'download_failed', 'rollback', 'repair_complete'];
         if (!allowed.includes(body.eventType)) return json({ error: 'Invalid eventType' }, 400);
@@ -335,10 +399,17 @@ export default {
 
       // ---------- Admin Auth ----------
       if (method === 'GET' && path === '/api/admin/auth/status') {
-        return json({ configured: await isAdminConfigured(env) });
+        return json({
+          configured: await isAdminConfigured(env),
+          dbConnected: hasDb(env),
+          r2Connected: hasR2(env),
+        });
       }
 
       if (method === 'POST' && path === '/api/admin/auth/bootstrap') {
+        if (!hasDb(env)) {
+          return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا من إعدادات Cloudflare' }, 503);
+        }
         if (await isAdminConfigured(env)) {
           return json({ error: 'Admin password already configured' }, 403);
         }
@@ -354,6 +425,9 @@ export default {
       }
 
       if (method === 'POST' && path === '/api/admin/auth/login') {
+        if (!hasDb(env)) {
+          return json({ error: 'اربط قاعدة بيانات D1 باسم DB أولًا من إعدادات Cloudflare' }, 503);
+        }
         const body = await request.json().catch(() => ({}));
         const ok = await verifyAdminPassword(String(body.password || ''), env);
         if (!ok) return json({ error: 'Invalid credentials' }, 401);
@@ -362,7 +436,7 @@ export default {
 
       if (method === 'POST' && path === '/api/admin/auth/logout') {
         const tokenHash = await requireAdmin(request, env);
-        if (tokenHash) {
+        if (tokenHash && hasDb(env)) {
           await env.DB.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').bind(tokenHash).run();
         }
         return json({ ok: true });
@@ -370,6 +444,9 @@ export default {
 
       // ---------- Protected Admin Routes ----------
       if (path.startsWith('/api/admin/')) {
+        if (!hasDb(env)) {
+          return json({ error: 'D1 database binding (DB) is required' }, 503);
+        }
         const session = await requireAdmin(request, env);
         if (!session) return json({ error: 'Unauthorized' }, 401);
 
@@ -387,15 +464,15 @@ export default {
               discord_url = ?, website_url = ?, support_url = ?, latest_version = ?
             WHERE id = 1
           `).bind(
-            String(b.serverName || 'ميامي ار بي').slice(0, 60),
-            String(b.serverHost || '45.154.98.154').slice(0, 120),
-            Math.min(65535, Math.max(1, Number(b.serverPort || 7793))),
+            String(b.serverName || DEFAULT_BRANDING.serverName).slice(0, 60),
+            String(b.serverHost || DEFAULT_BRANDING.serverHost).slice(0, 120),
+            Math.min(65535, Math.max(1, Number(b.serverPort || DEFAULT_BRANDING.serverPort))),
             b.logoUrl || null,
             b.splashBgUrl || null,
             b.homeBgUrl || null,
-            String(b.discordUrl || 'https://discord.gg/pQWK9BeSw'),
-            String(b.websiteUrl || 'https://discord.gg/pQWK9BeSw'),
-            String(b.supportUrl || 'https://discord.gg/pQWK9BeSw'),
+            String(b.discordUrl || DEFAULT_BRANDING.discordUrl),
+            String(b.websiteUrl || DEFAULT_BRANDING.websiteUrl),
+            String(b.supportUrl || DEFAULT_BRANDING.supportUrl),
             String(b.latestManifestVersion || '1.0.0').slice(0, 32),
           ).run();
           return json({ ok: true });
@@ -432,6 +509,9 @@ export default {
         }
 
         if (method === 'POST' && path === '/api/admin/files/upload') {
+          if (!hasR2(env)) {
+            return json({ error: 'اربط مخزن R2 باسم GAME_FILES أولًا من إعدادات Cloudflare' }, 503);
+          }
           const form = await request.formData();
           const file = form.get('file');
           if (!file || typeof file === 'string') return json({ error: 'No file uploaded' }, 400);
@@ -463,7 +543,7 @@ export default {
         if (method === 'DELETE' && path === '/api/admin/files') {
           const body = await request.json().catch(() => ({}));
           const key = normalizeSafePath(String(body.path || ''));
-          await env.GAME_FILES.delete(key);
+          if (hasR2(env)) await env.GAME_FILES.delete(key);
           await env.DB.prepare('DELETE FROM manifest_files WHERE path = ?').bind(key).run();
           return json({ ok: true });
         }
@@ -517,7 +597,7 @@ const ADMIN_HTML = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>لوحة إدارة ميامي ار بي — Cloudflare</title>
   <style>
-    :root { --bg:#0a0d13; --card:rgba(16,22,32,0.9); --border:rgba(255,255,255,0.14); --orange:#ff7a00; --orange2:#ffae1f; --green:#2fe07d; --red:#ff5757; --text:#f6f8fc; --muted:#98a3b5; }
+    :root { --bg:#0a0d13; --card:rgba(16,22,32,0.9); --border:rgba(255,255,255,0.14); --orange:#ff7a00; --orange2:#ffae1f; --green:#2fe07d; --red:#ff5757; --warn:#ffb74d; --text:#f6f8fc; --muted:#98a3b5; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif; }
     body { margin:0; background:radial-gradient(circle at top right,#21160f,var(--bg) 55%); color:var(--text); min-height:100vh; padding:20px; }
     .container { max-width:980px; margin:0 auto; }
@@ -531,6 +611,8 @@ const ADMIN_HTML = `<!doctype html>
     th,td { border-bottom:1px solid var(--border); padding:8px; text-align:right; word-break:break-all; }
     .ok { color:var(--green); margin-top:8px; font-size:13px; }
     .err { color:var(--red); margin-top:8px; font-size:13px; }
+    .warn { color:var(--warn); background:rgba(255,183,77,0.12); border:1px solid rgba(255,183,77,0.35); border-radius:12px; padding:10px 14px; margin-bottom:14px; font-size:13px; }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; margin-left:8px; border:1px solid var(--border); }
     .hidden { display:none; }
   </style>
 </head>
@@ -540,6 +622,12 @@ const ADMIN_HTML = `<!doctype html>
     <h1>لوحة إدارة ميامي ار بي (Cloudflare)</h1>
     <button id="logoutBtn" class="secondary hidden">خروج</button>
   </div>
+  <div id="statusBar" class="card">
+    <span id="dbBadge" class="badge">D1: ...</span>
+    <span id="r2Badge" class="badge">R2: ...</span>
+    <span class="badge">السيرفر: 45.154.98.154:7793</span>
+  </div>
+  <div id="bindWarn" class="warn hidden"></div>
   <div id="authCard" class="card">
     <h2 id="authTitle">تسجيل الدخول</h2>
     <p id="authSub" style="color:var(--muted);font-size:13px"></p>
@@ -606,8 +694,16 @@ const ADMIN_HTML = `<!doctype html>
   const hdr = (extra = {}) => Object.assign({ Authorization: 'Bearer ' + token }, extra);
   (async () => {
     const d = await (await fetch('/api/admin/auth/status')).json();
+    $('dbBadge').textContent = 'D1: ' + (d.dbConnected ? 'متصل' : 'غير مربوط');
+    $('dbBadge').style.color = d.dbConnected ? 'var(--green)' : 'var(--warn)';
+    $('r2Badge').textContent = 'R2: ' + (d.r2Connected ? 'متصل' : 'غير مربوط');
+    $('r2Badge').style.color = d.r2Connected ? 'var(--green)' : 'var(--warn)';
+    if (!d.dbConnected || !d.r2Connected) {
+      $('bindWarn').classList.remove('hidden');
+      $('bindWarn').textContent = 'الباك إند يعمل الآن بنجاح! لتفعيل الحفظ ورفع التحديثات، اربط قاعدة بيانات D1 باسم DB ومخزن R2 باسم GAME_FILES من إعدادات Cloudflare Worker (Settings → Bindings).';
+    }
     configured = d.configured;
-    if (!configured) {
+    if (!configured && d.dbConnected) {
       $('authTitle').textContent = 'إعداد كلمة مرور الإدارة لأول مرة';
       $('authSub').textContent = 'أدخل كلمة مرور قوية (8 أحرف على الأقل) لحماية لوحة التحكم.';
       $('authBtn').textContent = 'حفظ والدخول';
