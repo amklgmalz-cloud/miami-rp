@@ -1,0 +1,90 @@
+-- Miami RP (ميامي ار بي) Launcher — Cloudflare D1 SQLite Schema
+
+CREATE TABLE IF NOT EXISTS admin_auth (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  salt_hex TEXT NOT NULL,
+  password_hash_hex TEXT NOT NULL,
+  iterations INTEGER NOT NULL DEFAULT 100000,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS branding (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  server_name TEXT NOT NULL,
+  server_host TEXT NOT NULL,
+  server_port INTEGER NOT NULL,
+  logo_url TEXT,
+  splash_bg_url TEXT,
+  home_bg_url TEXT,
+  discord_url TEXT NOT NULL,
+  website_url TEXT NOT NULL,
+  support_url TEXT NOT NULL,
+  latest_version TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS versions (
+  version TEXT PRIMARY KEY,
+  release_type TEXT NOT NULL,
+  title_ar TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  notes_ar TEXT NOT NULL,
+  notes_en TEXT NOT NULL,
+  min_app_version TEXT NOT NULL DEFAULT '1.0.0',
+  released_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS manifest_files (
+  path TEXT PRIMARY KEY,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  file_type TEXT NOT NULL DEFAULT 'DATA',
+  required INTEGER NOT NULL DEFAULT 1,
+  version_tag TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS news (
+  id TEXT PRIMARY KEY,
+  title_ar TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  body_ar TEXT NOT NULL,
+  body_en TEXT NOT NULL,
+  category TEXT NOT NULL,
+  image_url TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  published_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telemetry (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_type TEXT NOT NULL,
+  manifest_version TEXT NOT NULL,
+  file_path TEXT,
+  error_detail TEXT,
+  app_version TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- Default Miami RP branding seed
+INSERT OR IGNORE INTO branding (
+  id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url,
+  discord_url, website_url, support_url, latest_version
+) VALUES (
+  1,
+  'ميامي ار بي',
+  '45.154.98.154',
+  7793,
+  NULL,
+  NULL,
+  NULL,
+  'https://discord.gg/pQWK9BeSw',
+  'https://discord.gg/pQWK9BeSw',
+  'https://discord.gg/pQWK9BeSw',
+  '1.0.0'
+);

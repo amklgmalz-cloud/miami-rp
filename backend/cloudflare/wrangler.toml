@@ -1,0 +1,18 @@
+name = "miami-rp-launcher-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# رابط الباك ايند بعد النشر على Cloudflare Workers (استبدله برابطك الفعلي أو الدومين الخاص بك)
+[vars]
+PUBLIC_BASE_URL = ""
+
+# قاعدة بيانات Cloudflare D1 (أنشئها بأمر: npx wrangler d1 create miami-rp-db ثم ضع database_id)
+[[d1_databases]]
+binding = "DB"
+database_name = "miami-rp-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# مخزن الملفات Cloudflare R2 لتخزين ملفات المودات وملفات الـ APK (أنشئه بأمر: npx wrangler r2 bucket create miami-rp-files)
+[[r2_buckets]]
+binding = "GAME_FILES"
+bucket_name = "miami-rp-files"
