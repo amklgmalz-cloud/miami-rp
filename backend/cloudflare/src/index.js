@@ -131,8 +131,10 @@ function hasR2(env) {
 
 // Auto-initializes and migrates D1 schema (so the Worker works even if schema.sql wasn't pasted manually)
 let schemaReady = false;
+let lastSchemaError = null;
 async function ensureSchemaUpgraded(env) {
   if (!hasDb(env) || schemaReady) return;
+  lastSchemaError = null;
   const ddlStatements = [
     'CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY CHECK (id = 1), salt_hex TEXT NOT NULL, password_hash_hex TEXT NOT NULL, iterations INTEGER NOT NULL DEFAULT 100000, created_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)',
@@ -147,8 +149,9 @@ async function ensureSchemaUpgraded(env) {
   for (const sql of ddlStatements) {
     try {
       await env.DB.prepare(sql).run();
-    } catch (_) {
+    } catch (e) {
       allCreated = false;
+      lastSchemaError = String(e?.message || e);
     }
   }
   try {
@@ -170,8 +173,9 @@ async function ensureSchemaUpgraded(env) {
       DEFAULT_BRANDING.supportUrl,
       DEFAULT_BRANDING.latestManifestVersion,
     ).run();
-  } catch (_) {
+  } catch (e) {
     allCreated = false;
+    lastSchemaError = String(e?.message || e);
   }
   if (allCreated) schemaReady = true;
 }
@@ -310,6 +314,7 @@ export default {
           service: 'miami-rp-launcher-api',
           dbConnected: hasDb(env),
           schemaReady,
+          schemaError: lastSchemaError,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
@@ -553,6 +558,8 @@ export default {
         return json({
           configured: await isAdminConfigured(env),
           dbConnected: hasDb(env),
+          schemaReady,
+          schemaError: lastSchemaError,
           r2Connected: hasR2(env),
         });
       }
@@ -904,15 +911,26 @@ const ADMIN_HTML = `<!doctype html>
   };
 
   (async () => {
-    const d = await (await fetch('/api/admin/auth/status')).json();
-    $('dbBadge').textContent = 'D1: ' + (d.dbConnected ? 'متصل ✓' : 'غير مربوط');
-    $('dbBadge').style.color = d.dbConnected ? 'var(--green)' : 'var(--warn)';
-    if (d.r2Connected) $('modeBadge').textContent = 'التخزين: R2 + GitHub Releases + D1';
-    configured = d.configured;
-    if (!configured && d.dbConnected) {
-      $('authTitle').textContent = 'إعداد كلمة مرور الإدارة لأول مرة';
-      $('authSub').textContent = 'أدخل كلمة مرور قوية (8 أحرف على الأقل) لحماية لوحة التحكم.';
-      $('authBtn').textContent = 'حفظ والدخول';
+    try {
+      const r = await fetch('/api/admin/auth/status', { cache: 'no-store' });
+      const d = await r.json();
+      if (!r.ok) {
+        $('dbBadge').textContent = 'D1: خطأ في الجداول';
+        $('dbBadge').style.color = 'var(--red)';
+        return msg('authMsg', d.error || 'تعذر قراءة حالة قاعدة البيانات', false);
+      }
+      $('dbBadge').textContent = 'D1: ' + (d.dbConnected ? 'متصل ✓' : 'غير مربوط');
+      $('dbBadge').style.color = d.dbConnected ? 'var(--green)' : 'var(--warn)';
+      if (d.schemaError) msg('authMsg', 'خطأ في الجداول: ' + d.schemaError, false);
+      if (d.r2Connected) $('modeBadge').textContent = 'التخزين: R2 + GitHub Releases + D1';
+      configured = d.configured;
+      if (!configured && d.dbConnected) {
+        $('authTitle').textContent = 'إعداد كلمة مرور الإدارة لأول مرة';
+        $('authSub').textContent = 'أدخل كلمة مرور قوية (8 أحرف على الأقل) لحماية لوحة التحكم.';
+        $('authBtn').textContent = 'حفظ والدخول';
+      }
+    } catch (e) {
+      msg('authMsg', 'فشل الاتصال بالخادم: ' + (e.message || e), false);
     }
   })();
 
