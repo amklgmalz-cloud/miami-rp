@@ -57,6 +57,12 @@ object SampLauncherBridge {
             protocolNoteEn = "Supports direct IP:Port deep link launch",
         ),
         KnownClient(
+            packageName = "ro.alynsampmobile.launcher",
+            displayName = "Alyn SA-MP Mobile",
+            protocolNoteAr = "نسخة Alyn SA-MP Mobile (متوقف تطويرها — يُنصح بـ SA-MP Launcher)",
+            protocolNoteEn = "Alyn SA-MP Mobile client (discontinued — SA-MP Launcher recommended)",
+        ),
+        KnownClient(
             packageName = "com.samp.mobile",
             displayName = "SA-MP Mobile Client",
             protocolNoteAr = "عميل SA-MP Android — يتطلب ملفات OBB متوافقة",
@@ -75,6 +81,29 @@ object SampLauncherBridge {
             protocolNoteEn = "Engine based on SA-MP 0.3.7",
         ),
     )
+
+    const val UNISAMP_PACKAGE = "ru.unisamp_mobile.launcher"
+
+    fun openClientStore(context: Context, packageName: String = UNISAMP_PACKAGE) {
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://play.google.com/store/apps/details?id=$packageName"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(marketIntent)
+        } catch (_: Exception) {
+            try {
+                context.startActivity(webIntent)
+            } catch (_: Exception) {
+                // No browser or Play Store installed on device
+            }
+        }
+    }
 
     fun inspectClients(context: Context): List<SampClientInfo> {
         val pm = context.packageManager

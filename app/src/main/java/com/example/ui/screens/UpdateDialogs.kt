@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -30,9 +35,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -479,6 +489,11 @@ fun SampClientDialog(
     onRetryLaunch: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var copiedIp by remember { mutableStateOf(false) }
+    val targetAddress = "$serverHost:$serverPort"
+    val hasInstalledClient = clients.any { it.isInstalled }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -486,26 +501,40 @@ fun SampClientDialog(
         GlassCard(
             modifier = Modifier
                 .padding(horizontal = 20.dp)
-                .widthIn(max = 560.dp)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth(),
             cornerRadius = 24.dp,
+            fillColor = LauncherObsidian.copy(alpha = 0.94f),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhoneAndroid,
-                        contentDescription = null,
-                        tint = BrandOrangeMid,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            tint = BrandOrangeMid,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = strings.sampDialogTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                        )
+                    }
                     Text(
-                        text = strings.sampDialogTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        text = targetAddress,
+                        fontFamily = ChakraPetchFontFamily,
+                        fontSize = 12.sp,
+                        color = BrandOrangeMid,
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier
@@ -513,14 +542,14 @@ fun SampClientDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .background(UrgentCrimsonFill)
                         .border(1.dp, UrgentCrimsonBorder, RoundedCornerShape(12.dp))
-                        .padding(10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WarningAmber,
                         contentDescription = null,
                         tint = StatusWarningAmber,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -531,19 +560,10 @@ fun SampClientDialog(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "Target: $serverHost:$serverPort",
-                    fontFamily = ChakraPetchFontFamily,
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                )
-
                 Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 220.dp),
+                    modifier = Modifier.heightIn(max = 156.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(clients, key = { it.packageName }) { client ->
@@ -553,7 +573,7 @@ fun SampClientDialog(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(LauncherGlassElevated)
                                 .border(1.dp, LauncherGlassBorder, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -587,25 +607,54 @@ fun SampClientDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (clients.any { it.isInstalled }) {
+                    if (hasInstalledClient) {
                         OrangeGradientButton(
                             text = strings.sampLaunchAttempt,
                             onClick = onRetryLaunch,
                             height = 48.dp,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.2f),
+                            testTag = "samp_retry_launch_button",
+                        )
+                    } else {
+                        OrangeGradientButton(
+                            text = if (strings.isArabic) "تثبيت SA-MP Launcher" else "Install SA-MP Launcher",
+                            onClick = { SampLauncherBridge.openClientStore(context) },
+                            leadingIcon = Icons.Rounded.Download,
+                            height = 48.dp,
+                            modifier = Modifier.weight(1.35f),
+                            testTag = "samp_install_store_button",
                         )
                     }
+
+                    DarkGlassButton(
+                        text = if (copiedIp) {
+                            if (strings.isArabic) "تم النسخ ✓" else "Copied ✓"
+                        } else {
+                            if (strings.isArabic) "نسخ IP" else "Copy IP"
+                        },
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Miami RP Server", targetAddress))
+                            copiedIp = true
+                        },
+                        leadingIcon = Icons.Rounded.ContentCopy,
+                        height = 48.dp,
+                        modifier = Modifier.weight(0.85f),
+                        testTag = "samp_copy_ip_button",
+                    )
+
                     DarkGlassButton(
                         text = strings.close,
                         onClick = onDismiss,
                         height = 48.dp,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.65f),
+                        testTag = "samp_close_button",
                     )
                 }
             }

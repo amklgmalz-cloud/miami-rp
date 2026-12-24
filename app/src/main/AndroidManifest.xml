@@ -11,6 +11,7 @@
         <package android:name="ru.unisamp_mobile.launcher" />
         <package android:name="ru.unisamp_mobile.game" />
         <package android:name="ro.alyx.samp" />
+        <package android:name="ro.alynsampmobile.launcher" />
         <package android:name="com.samp.mobile" />
         <package android:name="com.arizona.game" />
         <package android:name="com.rockstargames.gtasa" />
