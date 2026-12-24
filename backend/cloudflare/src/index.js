@@ -663,6 +663,21 @@ export default {
           return json({ ok: true, version });
         }
 
+        if (method === 'GET' && path === '/api/admin/versions') {
+          const res = await env.DB.prepare('SELECT * FROM versions ORDER BY released_at DESC').all();
+          return json(res.results || []);
+        }
+
+        if (method === 'DELETE' && path === '/api/admin/versions') {
+          const body = await request.json().catch(() => ({}));
+          const version = String(body.version || '').trim();
+          if (!version) return json({ error: 'Version is required' }, 400);
+          await env.DB.prepare('DELETE FROM versions WHERE version = ?').bind(version).run();
+          const latest = await env.DB.prepare('SELECT version FROM versions ORDER BY released_at DESC LIMIT 1').first();
+          await env.DB.prepare('UPDATE branding SET latest_version = ? WHERE id = 1').bind(latest?.version || '1.0.0').run();
+          return json({ ok: true, latestVersion: latest?.version || '1.0.0' });
+        }
+
         // NO-R2 FREE SOLUTION: Register direct HTTPS link (e.g. GitHub Releases — free up to 2GB!)
         if (method === 'POST' && path === '/api/admin/files/link') {
           const body = await request.json().catch(() => ({}));
@@ -855,6 +870,7 @@ const ADMIN_HTML = `<!doctype html>
         <label>Notes (EN)<textarea id="vNotesEn" rows="2"></textarea></label>
       </div>
       <button id="pubVerBtn">نشر الإصدار</button><div id="verMsg"></div>
+      <table id="versTbl"><thead><tr><th>الإصدار</th><th>النوع</th><th>العنوان</th><th>إجراء</th></tr></thead><tbody></tbody></table>
     </div>
     <div class="card">
       <h2>إضافة تحديث برابط مباشر (GitHub Releases — مجاني 100% بدون R2!)</h2>
@@ -879,7 +895,7 @@ const ADMIN_HTML = `<!doctype html>
         <label>النوع<select id="fType"><option value="DATA">ملف لعبة (DATA)</option><option value="APK">APK</option></select></label>
       </div>
       <button id="upBtn">رفع مباشر</button><div id="upMsg"></div>
-      <table id="filesTbl"><thead><tr><th>المسار</th><th>المصدر</th><th>الحجم</th><th>SHA-256</th></tr></thead><tbody></tbody></table>
+      <table id="filesTbl"><thead><tr><th>المسار</th><th>المصدر</th><th>الحجم</th><th>SHA-256</th><th>إجراء</th></tr></thead><tbody></tbody></table>
     </div>
     <div class="card">
       <h2>نشر خبر</h2>
@@ -963,7 +979,36 @@ const ADMIN_HTML = `<!doctype html>
       [f.path, f.external_url ? 'رابط خارجي' : (f.storage_mode || 'D1'), (f.size_bytes/1048576).toFixed(2)+' MB', f.sha256.slice(0,16)+'…'].forEach(v => {
         const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
       });
+      const tdAct = document.createElement('td');
+      const del = document.createElement('button');
+      del.className = 'secondary'; del.textContent = 'حذف'; del.style.padding = '6px 10px';
+      del.onclick = async () => {
+        if (!confirm('حذف الملف ' + f.path + '؟')) return;
+        const r = await fetch('/api/admin/files', { method:'DELETE', headers:hdr({'Content-Type':'application/json'}), body:JSON.stringify({ path: f.path }) });
+        msg('upMsg', r.ok ? 'تم حذف الملف' : 'تعذر الحذف', r.ok);
+        if (r.ok) load();
+      };
+      tdAct.appendChild(del); tr.appendChild(tdAct);
       tb.appendChild(tr);
+    });
+    const vers = await (await fetch('/api/admin/versions', { headers:hdr() })).json();
+    const vtb = $('versTbl').querySelector('tbody'); vtb.innerHTML='';
+    vers.forEach(v => {
+      const tr = document.createElement('tr');
+      [v.version, v.release_type, v.title_ar].forEach(val => {
+        const td = document.createElement('td'); td.textContent = val; tr.appendChild(td);
+      });
+      const tdAct = document.createElement('td');
+      const del = document.createElement('button');
+      del.className = 'secondary'; del.textContent = 'حذف'; del.style.padding = '6px 10px';
+      del.onclick = async () => {
+        if (!confirm('حذف الإصدار ' + v.version + '؟')) return;
+        const r = await fetch('/api/admin/versions', { method:'DELETE', headers:hdr({'Content-Type':'application/json'}), body:JSON.stringify({ version: v.version }) });
+        msg('verMsg', r.ok ? 'تم حذف الإصدار' : 'تعذر الحذف', r.ok);
+        if (r.ok) load();
+      };
+      tdAct.appendChild(del); tr.appendChild(tdAct);
+      vtb.appendChild(tr);
     });
   }
   $('saveBrandBtn').onclick = async () => {
@@ -979,6 +1024,7 @@ const ADMIN_HTML = `<!doctype html>
       body:JSON.stringify({ version:$('vNum').value, releaseType:$('vType').value, titleAr:$('vTitleAr').value, titleEn:$('vTitleEn').value, notesAr:$('vNotesAr').value, notesEn:$('vNotesEn').value })
     });
     msg('verMsg', r.ok ? 'تم نشر الإصدار بنجاح' : 'خطأ', r.ok);
+    if (r.ok) load();
   };
   $('linkBtn').onclick = async () => {
     const r = await fetch('/api/admin/files/link', {
