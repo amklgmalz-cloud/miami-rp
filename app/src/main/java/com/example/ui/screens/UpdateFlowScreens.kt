@@ -344,17 +344,19 @@ fun UpdateCompleteScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val hasApk = state.downloadedApkFile != null && state.downloadedApkFile.exists()
+
                     Box(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .background(AccentEmerald.copy(alpha = 0.16f)),
+                            .background((if (hasApk) AccentEmerald else StatusWarningAmber).copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = if (hasApk) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
                             contentDescription = null,
-                            tint = AccentEmerald,
+                            tint = if (hasApk) AccentEmerald else StatusWarningAmber,
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -362,7 +364,7 @@ fun UpdateCompleteScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = strings.downloadCompleteTitle,
+                        text = if (hasApk) strings.downloadCompleteTitle else strings.dataOnlyCompleteTitle,
                         style = MaterialTheme.typography.headlineMedium,
                         color = TextPrimary,
                         textAlign = TextAlign.Center,
@@ -371,7 +373,7 @@ fun UpdateCompleteScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = strings.downloadCompleteDesc,
+                        text = if (hasApk) strings.downloadCompleteDesc else strings.dataOnlyCompleteDesc,
                         style = MaterialTheme.typography.bodyLarge,
                         color = TextSecondary,
                         textAlign = TextAlign.Center,
@@ -433,21 +435,32 @@ fun UpdateCompleteScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OrangeGradientButton(
-                            text = strings.installNow,
-                            onClick = onInstallNow,
-                            leadingIcon = Icons.Rounded.InstallMobile,
-                            height = 56.dp,
-                            modifier = Modifier.weight(1f),
-                            testTag = "install_now_button",
-                        )
-                        DarkGlassButton(
-                            text = strings.manualInstall,
-                            onClick = onManualInstall,
-                            height = 56.dp,
-                            modifier = Modifier.weight(1f),
-                            testTag = "manual_install_button",
-                        )
+                        if (hasApk) {
+                            OrangeGradientButton(
+                                text = strings.installNow,
+                                onClick = onInstallNow,
+                                leadingIcon = Icons.Rounded.InstallMobile,
+                                height = 56.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "install_now_button",
+                            )
+                            DarkGlassButton(
+                                text = strings.manualInstall,
+                                onClick = onManualInstall,
+                                height = 56.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "manual_install_button",
+                            )
+                        } else {
+                            OrangeGradientButton(
+                                text = strings.manualInstall,
+                                onClick = onManualInstall,
+                                leadingIcon = Icons.Rounded.InstallMobile,
+                                height = 56.dp,
+                                modifier = Modifier.weight(1f),
+                                testTag = "manual_install_button",
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))

@@ -202,7 +202,14 @@ async function ensureGitopsReleaseApplied(env) {
 
     if (GITOPS_RELEASE.replaceManifestFiles) {
       await env.DB.prepare('DELETE FROM d1_file_chunks').run();
-      await env.DB.prepare('DELETE FROM manifest_files').run();
+      const hasGitopsApk = (GITOPS_RELEASE.externalLinks || []).some((l) => l.fileType === 'APK');
+      if (hasGitopsApk) {
+        await env.DB.prepare('DELETE FROM manifest_files').run();
+      } else {
+        await env.DB.prepare(
+          "DELETE FROM manifest_files WHERE NOT (file_type = 'APK' AND storage_mode = 'EXTERNAL')",
+        ).run();
+      }
     }
 
     for (const f of (GITOPS_RELEASE.bundledFiles || [])) {

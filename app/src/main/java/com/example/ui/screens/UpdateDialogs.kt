@@ -194,6 +194,17 @@ fun UpdateDetectedModal(
                                 textAlign = TextAlign.Center,
                             )
                         }
+                        val hasApkFile = manifest.files.any {
+                            it.fileType.equals("APK", ignoreCase = true) ||
+                                it.path.endsWith(".apk", ignoreCase = true)
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (hasApkFile) strings.updateFullApkBadge else strings.updateDataOnlyBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (hasApkFile) AccentEmerald else StatusWarningAmber,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
 
