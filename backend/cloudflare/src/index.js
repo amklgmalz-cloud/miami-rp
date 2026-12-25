@@ -8,22 +8,24 @@
  * - PBKDF2 admin password hashing + SHA-256 session tokens stored in D1
  */
 
+import { GITOPS_RELEASE } from './releaseBundle.js';
+
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 const D1_MAX_DIRECT_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
 const D1_CHUNK_SIZE = 256 * 1024; // 256 KB per D1 row
 
 const DEFAULT_BRANDING = {
-  serverName: 'ميامي ار بي',
-  serverHost: '127.0.0.1',
-  serverPort: 8080,
-  logoUrl: null,
-  splashBgUrl: null,
-  homeBgUrl: null,
-  discordUrl: 'https://discord.gg/pQWK9BeSw',
-  websiteUrl: 'https://discord.gg/pQWK9BeSw',
-  supportUrl: 'https://discord.gg/pQWK9BeSw',
-  latestManifestVersion: '1.0.1-test',
+  serverName: GITOPS_RELEASE.branding.serverName || 'ميامي ار بي',
+  serverHost: GITOPS_RELEASE.branding.serverHost || '127.0.0.1',
+  serverPort: GITOPS_RELEASE.branding.serverPort || 8080,
+  logoUrl: GITOPS_RELEASE.branding.logoUrl || null,
+  splashBgUrl: GITOPS_RELEASE.branding.splashBgUrl || null,
+  homeBgUrl: GITOPS_RELEASE.branding.homeBgUrl || null,
+  discordUrl: GITOPS_RELEASE.branding.discordUrl || 'https://discord.gg/pQWK9BeSw',
+  websiteUrl: GITOPS_RELEASE.branding.websiteUrl || 'https://discord.gg/pQWK9BeSw',
+  supportUrl: GITOPS_RELEASE.branding.supportUrl || 'https://discord.gg/pQWK9BeSw',
+  latestManifestVersion: GITOPS_RELEASE.version.version || '1.0.2-mandatory',
 };
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -129,55 +131,208 @@ function hasR2(env) {
   return Boolean(env && env.GAME_FILES && typeof env.GAME_FILES.get === 'function');
 }
 
-// Auto-initializes and migrates D1 schema (so the Worker works even if schema.sql wasn't pasted manually)
+// Auto-initializes and migrates D1 schema + applies GITOPS_RELEASE on first request after every deploy.
 let schemaReady = false;
+let gitopsSynced = false;
 let lastSchemaError = null;
+let lastGitopsError = null;
+
+async function ensureGitopsReleaseApplied(env) {
+  if (!hasDb(env) || gitopsSynced) return;
+  lastGitopsError = null;
+  try {
+    const current = await env.DB.prepare('SELECT release_id FROM gitops_state WHERE id = 1').first();
+    if (current && current.release_id === GITOPS_RELEASE.releaseId) {
+      gitopsSynced = true;
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const b = GITOPS_RELEASE.branding;
+    const v = GITOPS_RELEASE.version;
+
+    await env.DB.prepare(`
+      INSERT INTO branding (id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url, discord_url, website_url, support_url, latest_version)
+      VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        server_name = excluded.server_name,
+        server_host = excluded.server_host,
+        server_port = excluded.server_port,
+        logo_url = excluded.logo_url,
+        splash_bg_url = excluded.splash_bg_url,
+        home_bg_url = excluded.home_bg_url,
+        discord_url = excluded.discord_url,
+        website_url = excluded.website_url,
+        support_url = excluded.support_url,
+        latest_version = excluded.latest_version
+    `).bind(
+      b.serverName,
+      b.serverHost,
+      b.serverPort,
+      b.logoUrl || null,
+      b.splashBgUrl || null,
+      b.homeBgUrl || null,
+      b.discordUrl,
+      b.websiteUrl,
+      b.supportUrl,
+      v.version,
+    ).run();
+
+    await env.DB.prepare(`
+      INSERT INTO versions (version, release_type, title_ar, title_en, notes_ar, notes_en, min_app_version, released_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(version) DO UPDATE SET
+        release_type = excluded.release_type,
+        title_ar = excluded.title_ar,
+        title_en = excluded.title_en,
+        notes_ar = excluded.notes_ar,
+        notes_en = excluded.notes_en,
+        min_app_version = excluded.min_app_version,
+        released_at = excluded.released_at
+    `).bind(
+      v.version,
+      v.releaseType,
+      v.titleAr,
+      v.titleEn,
+      v.notesAr,
+      v.notesEn,
+      v.minAppVersion || '1.0.0',
+      nowIso,
+    ).run();
+
+    if (GITOPS_RELEASE.replaceManifestFiles) {
+      await env.DB.prepare('DELETE FROM d1_file_chunks').run();
+      await env.DB.prepare('DELETE FROM manifest_files').run();
+    }
+
+    for (const f of (GITOPS_RELEASE.bundledFiles || [])) {
+      await env.DB.prepare('DELETE FROM d1_file_chunks WHERE path = ?').bind(f.path).run();
+      for (let i = 0; i < f.chunks.length; i++) {
+        await env.DB.prepare(
+          'INSERT INTO d1_file_chunks (path, chunk_index, data_base64) VALUES (?, ?, ?)',
+        ).bind(f.path, i, f.chunks[i]).run();
+      }
+      await env.DB.prepare(`
+        INSERT INTO manifest_files (path, sha256, size_bytes, file_type, required, version_tag, external_url, storage_mode, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, NULL, 'D1', ?)
+        ON CONFLICT(path) DO UPDATE SET
+          sha256 = excluded.sha256,
+          size_bytes = excluded.size_bytes,
+          file_type = excluded.file_type,
+          required = excluded.required,
+          version_tag = excluded.version_tag,
+          external_url = NULL,
+          storage_mode = 'D1',
+          updated_at = excluded.updated_at
+      `).bind(f.path, f.sha256, f.sizeBytes, f.fileType, f.required ? 1 : 0, v.version, nowIso).run();
+    }
+
+    for (const link of (GITOPS_RELEASE.externalLinks || [])) {
+      await env.DB.prepare(`
+        INSERT INTO manifest_files (path, sha256, size_bytes, file_type, required, version_tag, external_url, storage_mode, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'EXTERNAL', ?)
+        ON CONFLICT(path) DO UPDATE SET
+          sha256 = excluded.sha256,
+          size_bytes = excluded.size_bytes,
+          file_type = excluded.file_type,
+          required = excluded.required,
+          version_tag = excluded.version_tag,
+          external_url = excluded.external_url,
+          storage_mode = 'EXTERNAL',
+          updated_at = excluded.updated_at
+      `).bind(link.path, link.sha256, link.sizeBytes, link.fileType, link.required ? 1 : 0, v.version, link.externalUrl, nowIso).run();
+    }
+
+    for (const n of (GITOPS_RELEASE.news || [])) {
+      await env.DB.prepare(`
+        INSERT INTO news (id, title_ar, title_en, body_ar, body_en, category, image_url, pinned, published_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title_ar = excluded.title_ar,
+          title_en = excluded.title_en,
+          body_ar = excluded.body_ar,
+          body_en = excluded.body_en,
+          category = excluded.category,
+          image_url = excluded.image_url,
+          pinned = excluded.pinned,
+          published_at = excluded.published_at
+      `).bind(
+        n.id,
+        n.titleAr,
+        n.titleEn,
+        n.bodyAr,
+        n.bodyEn,
+        n.category,
+        n.imageUrl || null,
+        n.pinned ? 1 : 0,
+        n.publishedAt || nowIso.slice(0, 10),
+      ).run();
+    }
+
+    await env.DB.prepare(`
+      INSERT INTO gitops_state (id, release_id, applied_at)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        release_id = excluded.release_id,
+        applied_at = excluded.applied_at
+    `).bind(GITOPS_RELEASE.releaseId, nowIso).run();
+
+    gitopsSynced = true;
+  } catch (e) {
+    lastGitopsError = String(e?.message || e);
+  }
+}
+
 async function ensureSchemaUpgraded(env) {
-  if (!hasDb(env) || schemaReady) return;
-  lastSchemaError = null;
-  const ddlStatements = [
-    'CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY CHECK (id = 1), salt_hex TEXT NOT NULL, password_hash_hex TEXT NOT NULL, iterations INTEGER NOT NULL DEFAULT 100000, created_at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS branding (id INTEGER PRIMARY KEY CHECK (id = 1), server_name TEXT NOT NULL, server_host TEXT NOT NULL, server_port INTEGER NOT NULL, logo_url TEXT, splash_bg_url TEXT, home_bg_url TEXT, discord_url TEXT NOT NULL, website_url TEXT NOT NULL, support_url TEXT NOT NULL, latest_version TEXT NOT NULL)',
-    "CREATE TABLE IF NOT EXISTS versions (version TEXT PRIMARY KEY, release_type TEXT NOT NULL, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, notes_ar TEXT NOT NULL, notes_en TEXT NOT NULL, min_app_version TEXT NOT NULL DEFAULT '1.0.0', released_at TEXT NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS manifest_files (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, file_type TEXT NOT NULL DEFAULT 'DATA', required INTEGER NOT NULL DEFAULT 1, version_tag TEXT NOT NULL, external_url TEXT, storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL', updated_at TEXT NOT NULL)",
-    'CREATE TABLE IF NOT EXISTS d1_file_chunks (path TEXT NOT NULL, chunk_index INTEGER NOT NULL, data_base64 TEXT NOT NULL, PRIMARY KEY (path, chunk_index))',
-    'CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, body_ar TEXT NOT NULL, body_en TEXT NOT NULL, category TEXT NOT NULL, image_url TEXT, pinned INTEGER NOT NULL DEFAULT 0, published_at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, manifest_version TEXT NOT NULL, file_path TEXT, error_detail TEXT, app_version TEXT, created_at TEXT NOT NULL)',
-  ];
-  let allCreated = true;
-  for (const sql of ddlStatements) {
+  if (!hasDb(env)) return;
+  if (!schemaReady) {
+    lastSchemaError = null;
+    const ddlStatements = [
+      'CREATE TABLE IF NOT EXISTS admin_auth (id INTEGER PRIMARY KEY CHECK (id = 1), salt_hex TEXT NOT NULL, password_hash_hex TEXT NOT NULL, iterations INTEGER NOT NULL DEFAULT 100000, created_at TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS branding (id INTEGER PRIMARY KEY CHECK (id = 1), server_name TEXT NOT NULL, server_host TEXT NOT NULL, server_port INTEGER NOT NULL, logo_url TEXT, splash_bg_url TEXT, home_bg_url TEXT, discord_url TEXT NOT NULL, website_url TEXT NOT NULL, support_url TEXT NOT NULL, latest_version TEXT NOT NULL)',
+      "CREATE TABLE IF NOT EXISTS versions (version TEXT PRIMARY KEY, release_type TEXT NOT NULL, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, notes_ar TEXT NOT NULL, notes_en TEXT NOT NULL, min_app_version TEXT NOT NULL DEFAULT '1.0.0', released_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS manifest_files (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, file_type TEXT NOT NULL DEFAULT 'DATA', required INTEGER NOT NULL DEFAULT 1, version_tag TEXT NOT NULL, external_url TEXT, storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL', updated_at TEXT NOT NULL)",
+      'CREATE TABLE IF NOT EXISTS d1_file_chunks (path TEXT NOT NULL, chunk_index INTEGER NOT NULL, data_base64 TEXT NOT NULL, PRIMARY KEY (path, chunk_index))',
+      'CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, body_ar TEXT NOT NULL, body_en TEXT NOT NULL, category TEXT NOT NULL, image_url TEXT, pinned INTEGER NOT NULL DEFAULT 0, published_at TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, manifest_version TEXT NOT NULL, file_path TEXT, error_detail TEXT, app_version TEXT, created_at TEXT NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS gitops_state (id INTEGER PRIMARY KEY CHECK (id = 1), release_id TEXT NOT NULL, applied_at TEXT NOT NULL)',
+    ];
+    let allCreated = true;
+    for (const sql of ddlStatements) {
+      try {
+        await env.DB.prepare(sql).run();
+      } catch (e) {
+        allCreated = false;
+        lastSchemaError = String(e?.message || e);
+      }
+    }
     try {
-      await env.DB.prepare(sql).run();
+      await env.DB.prepare('ALTER TABLE manifest_files ADD COLUMN external_url TEXT').run();
+    } catch (_) {}
+    try {
+      await env.DB.prepare("ALTER TABLE manifest_files ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL'").run();
+    } catch (_) {}
+    try {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO branding (id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url, discord_url, website_url, support_url, latest_version) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)',
+      ).bind(
+        1,
+        DEFAULT_BRANDING.serverName,
+        DEFAULT_BRANDING.serverHost,
+        DEFAULT_BRANDING.serverPort,
+        DEFAULT_BRANDING.discordUrl,
+        DEFAULT_BRANDING.websiteUrl,
+        DEFAULT_BRANDING.supportUrl,
+        DEFAULT_BRANDING.latestManifestVersion,
+      ).run();
     } catch (e) {
       allCreated = false;
       lastSchemaError = String(e?.message || e);
     }
+    if (allCreated) schemaReady = true;
   }
-  try {
-    await env.DB.prepare('ALTER TABLE manifest_files ADD COLUMN external_url TEXT').run();
-  } catch (_) {}
-  try {
-    await env.DB.prepare("ALTER TABLE manifest_files ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL'").run();
-  } catch (_) {}
-  try {
-    await env.DB.prepare(
-      'INSERT OR IGNORE INTO branding (id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url, discord_url, website_url, support_url, latest_version) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)',
-    ).bind(
-      1,
-      DEFAULT_BRANDING.serverName,
-      DEFAULT_BRANDING.serverHost,
-      DEFAULT_BRANDING.serverPort,
-      DEFAULT_BRANDING.discordUrl,
-      DEFAULT_BRANDING.websiteUrl,
-      DEFAULT_BRANDING.supportUrl,
-      DEFAULT_BRANDING.latestManifestVersion,
-    ).run();
-  } catch (e) {
-    allCreated = false;
-    lastSchemaError = String(e?.message || e);
-  }
-  if (allCreated) schemaReady = true;
+  await ensureGitopsReleaseApplied(env);
 }
 
 async function isAdminConfigured(env) {
@@ -320,6 +475,10 @@ export default {
           dbConnected: hasDb(env),
           schemaReady,
           schemaError: lastSchemaError,
+          gitopsSynced,
+          gitopsError: lastGitopsError,
+          activeReleaseId: GITOPS_RELEASE.releaseId,
+          releaseVersion: GITOPS_RELEASE.version.version,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,

@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS telemetry (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS gitops_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  release_id TEXT NOT NULL,
+  applied_at TEXT NOT NULL
+);
+
 -- Default Miami RP branding seed
 INSERT OR IGNORE INTO branding (
   id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url,
@@ -95,5 +101,5 @@ INSERT OR IGNORE INTO branding (
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
-  '1.0.1-test'
+  '1.0.2-mandatory'
 );
