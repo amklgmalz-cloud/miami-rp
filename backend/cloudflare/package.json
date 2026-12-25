@@ -2,10 +2,11 @@
   "name": "miami-rp-cloudflare-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Cloudflare Workers + D1 + R2 backend and Admin Panel for Miami RP (ميامي ار بي) SA-MP Launcher",
+  "description": "Cloudflare Workers + D1 backend, Admin Panel, and GitOps auto-update sync for Miami RP",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "release:sql": "node scripts/sync-release.mjs",
     "db:init": "wrangler d1 execute miami-rp-db --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute miami-rp-db --local --file=./schema.sql"
   },

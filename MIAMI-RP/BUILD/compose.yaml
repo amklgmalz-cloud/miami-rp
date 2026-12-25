@@ -1,0 +1,16 @@
+services:
+  miami-rp-server:
+    build:
+      context: ..
+      dockerfile: BUILD/Dockerfile
+    container_name: miami-rp-server
+    restart: unless-stopped
+    env_file:
+      - ../SERVER/.env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - miami_rp_data:/app/SERVER/data
+
+volumes:
+  miami_rp_data:

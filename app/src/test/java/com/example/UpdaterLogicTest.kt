@@ -1,6 +1,6 @@
 package com.example
 
-import com.example.core.SampLauncherBridge
+import com.example.core.FormatUtils
 import com.example.core.SecurityUtils
 import com.example.network.ManifestFileDto
 import com.example.updater.FileIntegrityStatus
@@ -73,9 +73,9 @@ class UpdaterLogicTest {
 
     @Test
     fun `byte speed and eta formatters return readable output`() {
-        assertEquals("1.5 MB", SampLauncherBridge.formatByteSize((1.5 * 1024 * 1024).toLong()))
-        assertEquals("512 KB/s", SampLauncherBridge.formatSpeed(512L * 1024L))
-        assertEquals("10s", SampLauncherBridge.formatEta(10_000L, 1_000L, isArabic = false))
-        assertEquals("10ث", SampLauncherBridge.formatEta(10_000L, 1_000L, isArabic = true))
+        assertEquals("1.5 MB", FormatUtils.formatByteSize((1.5 * 1024 * 1024).toLong()))
+        assertEquals("512 KB/s", FormatUtils.formatSpeed(512L * 1024L))
+        assertEquals("10s", FormatUtils.formatEta(10_000L, 1_000L, isArabic = false))
+        assertEquals("10ث", FormatUtils.formatEta(10_000L, 1_000L, isArabic = true))
     }
 }

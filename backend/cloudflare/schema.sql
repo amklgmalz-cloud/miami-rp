@@ -87,13 +87,13 @@ INSERT OR IGNORE INTO branding (
 ) VALUES (
   1,
   'ميامي ار بي',
-  '45.154.98.154',
-  7793,
+  '127.0.0.1',
+  8080,
   NULL,
   NULL,
   NULL,
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
-  '1.0.0'
+  '1.0.1-test'
 );

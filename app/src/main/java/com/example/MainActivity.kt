@@ -32,9 +32,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.LauncherConfig
 import com.example.core.LauncherStrings
 import com.example.ui.screens.FileRepairDialog
+import com.example.ui.screens.GameFilesInfoDialog
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MiamiWorldScreen
 import com.example.ui.screens.NewsScreen
-import com.example.ui.screens.SampClientDialog
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.UpdateCompleteScreen
@@ -113,6 +114,13 @@ fun HorizonLauncherApp(
                         onUpdateBadgeClick = { viewModel.openUpdateDialogIfAvailable() },
                     )
 
+                    LauncherDestination.GAME_WORLD -> MiamiWorldScreen(
+                        state = state,
+                        catalog = state.gameCatalog,
+                        strings = strings,
+                        onBack = { viewModel.navigateTo(LauncherDestination.HOME) },
+                    )
+
                     LauncherDestination.UPDATE_DOWNLOADING -> UpdateDownloadingScreen(
                         state = state,
                         strings = strings,
@@ -149,7 +157,7 @@ fun HorizonLauncherApp(
                         onCheckAndRepair = { viewModel.openRepairDialogAndScan() },
                         onClearCache = { viewModel.clearCache() },
                         onOpenVersionHistory = { viewModel.openVersionHistoryDialog() },
-                        onOpenSampCheck = { viewModel.openSampClientDialog() },
+                        onOpenSampCheck = { viewModel.openGameFilesDialog() },
                         onOpenSupport = { viewModel.openSupport() },
                         onOpenDiscord = { viewModel.openDiscord() },
                         onBack = { viewModel.navigateTo(LauncherDestination.HOME) },
@@ -189,15 +197,15 @@ fun HorizonLauncherApp(
                 )
             }
 
-            if (state.showSampClientDialog) {
-                SampClientDialog(
-                    clients = state.sampClients,
-                    launchResult = state.lastLaunchResult,
+            if (state.showGameFilesDialog) {
+                GameFilesInfoDialog(
+                    catalog = state.gameCatalog,
                     serverHost = state.branding?.serverHost ?: state.preferences.serverHost,
                     serverPort = state.branding?.serverPort ?: state.preferences.serverPort,
+                    isServerOnline = state.serverStatus.online,
                     strings = strings,
-                    onRetryLaunch = { viewModel.onPlayClicked() },
-                    onDismiss = { viewModel.dismissSampClientDialog() },
+                    onEnterWorld = { viewModel.onPlayClicked() },
+                    onDismiss = { viewModel.dismissGameFilesDialog() },
                 )
             }
 

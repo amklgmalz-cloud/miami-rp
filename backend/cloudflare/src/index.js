@@ -15,15 +15,15 @@ const D1_CHUNK_SIZE = 256 * 1024; // 256 KB per D1 row
 
 const DEFAULT_BRANDING = {
   serverName: 'ميامي ار بي',
-  serverHost: '45.154.98.154',
-  serverPort: 7793,
+  serverHost: '127.0.0.1',
+  serverPort: 8080,
   logoUrl: null,
   splashBgUrl: null,
   homeBgUrl: null,
   discordUrl: 'https://discord.gg/pQWK9BeSw',
   websiteUrl: 'https://discord.gg/pQWK9BeSw',
   supportUrl: 'https://discord.gg/pQWK9BeSw',
-  latestManifestVersion: '1.0.0',
+  latestManifestVersion: '1.0.1-test',
 };
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -834,8 +834,8 @@ const ADMIN_HTML = `<!doctype html>
   </div>
   <div class="card">
     <span id="dbBadge" class="badge">D1: ...</span>
-    <span id="modeBadge" class="badge" style="color:var(--green)">التخزين: GitHub Releases + D1 (مجاني بدون بطاقة)</span>
-    <span class="badge">45.154.98.154:7793</span>
+    <span id="modeBadge" class="badge" style="color:var(--green)">التخزين: GitHub Auto-Sync + D1 (مجاني بدون بطاقة)</span>
+    <span id="serverBadge" class="badge">127.0.0.1:8080</span>
   </div>
   <div id="authCard" class="card">
     <h2 id="authTitle">تسجيل الدخول</h2>
@@ -972,6 +972,7 @@ const ADMIN_HTML = `<!doctype html>
     const b = await (await fetch('/api/v1/branding')).json();
     $('bName').value=b.serverName; $('bHost').value=b.serverHost; $('bPort').value=b.serverPort;
     $('bDiscord').value=b.discordUrl; $('bLogo').value=b.logoUrl||''; $('bVer').value=b.latestManifestVersion;
+    if ($('serverBadge')) $('serverBadge').textContent = b.serverHost + ':' + b.serverPort;
     const files = await (await fetch('/api/admin/files', { headers:hdr() })).json();
     const tb = $('filesTbl').querySelector('tbody'); tb.innerHTML='';
     files.forEach(f => {

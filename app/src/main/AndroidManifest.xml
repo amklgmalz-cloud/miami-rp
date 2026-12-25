@@ -6,19 +6,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Package visibility declarations for compatible Android SA-MP clients -->
+    <!-- External browser link visibility (standalone MIAMI RP app, no third-party game clients required) -->
     <queries>
-        <package android:name="ru.unisamp_mobile.launcher" />
-        <package android:name="ru.unisamp_mobile.game" />
-        <package android:name="ro.alyx.samp" />
-        <package android:name="ro.alynsampmobile.launcher" />
-        <package android:name="com.samp.mobile" />
-        <package android:name="com.arizona.game" />
-        <package android:name="com.rockstargames.gtasa" />
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="samp" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

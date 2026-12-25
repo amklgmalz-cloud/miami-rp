@@ -1,0 +1,22 @@
+[Unit]
+Description=MIAMI RP MOBILE Authoritative Game & API Server
+After=network.target
+
+[Service]
+Type=simple
+User=miamirp
+Group=miamirp
+WorkingDirectory=/opt/miami-rp/SERVER
+EnvironmentFile=/opt/miami-rp/SERVER/.env
+ExecStart=/usr/bin/node index.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/miami-rp/SERVER/data
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

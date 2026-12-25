@@ -1,0 +1,52 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://Scenes/MainWorld.gd" id="1_main"]
+[ext_resource type="PackedScene" path="res://World/TestCity.tscn" id="2_city"]
+[ext_resource type="PackedScene" path="res://Player/Player.tscn" id="3_player"]
+[ext_resource type="PackedScene" path="res://UI/MobileTouchControls.tscn" id="4_touch"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat_Miami"]
+sky_top_color = Color(0.16, 0.44, 0.78, 1)
+sky_horizon_color = Color(0.84, 0.76, 0.72, 1)
+ground_bottom_color = Color(0.14, 0.24, 0.30, 1)
+ground_horizon_color = Color(0.72, 0.74, 0.76, 1)
+sun_angle_max = 35.0
+
+[sub_resource type="Sky" id="Sky_Miami"]
+sky_material = SubResource("SkyMat_Miami")
+
+[sub_resource type="Environment" id="Env_Miami"]
+background_mode = 2
+sky = SubResource("Sky_Miami")
+ambient_light_source = 3
+ambient_light_color = Color(0.88, 0.92, 1, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 2
+tonemap_exposure = 1.0
+fog_enabled = true
+fog_light_color = Color(0.78, 0.84, 0.90, 1)
+fog_density = 0.0022
+fog_sky_affect = 0.25
+
+[node name="MainWorld" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_Miami")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819, -0.406, 0.406, 0, 0.707, 0.707, -0.574, -0.579, 0.579, 0, 48, 0)
+light_color = Color(1, 0.95, 0.88, 1)
+light_energy = 1.25
+shadow_enabled = true
+shadow_bias = 0.04
+directional_shadow_max_distance = 140.0
+
+[node name="TestCity" parent="." instance=ExtResource("2_city")]
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 24)
+
+[node name="HudLayer" type="CanvasLayer" parent="."]
+
+[node name="MobileTouchControls" parent="HudLayer" instance=ExtResource("4_touch")]

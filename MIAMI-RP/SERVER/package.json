@@ -1,0 +1,17 @@
+{
+  "name": "miami-rp-server",
+  "version": "0.5.0-alpha",
+  "private": true,
+  "type": "module",
+  "description": "MIAMI RP MOBILE — Authoritative Backend API & Multiplayer Server (Node.js 22 native sqlite)",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test ../TESTS/phase1.test.js ../TESTS/phase2.test.js ../TESTS/phase3.test.js ../TESTS/phase4.test.js ../TESTS/phase5.test.js",
+    "backup": "node ops/backup.js",
+    "restore": "node ops/restore.js",
+    "create-owner": "node ops/create-owner.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

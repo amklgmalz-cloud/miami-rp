@@ -1,0 +1,67 @@
+{
+  "gameName": "MIAMI RP",
+  "version": "0.5.0-alpha",
+  "startingCash": 1500,
+  "startingBank": 5000,
+  "maxCarryWeightKg": 30.0,
+  "districts": [
+    { "code": "downtown", "nameAr": "وسط المدينة", "nameEn": "Downtown", "x": 0.0, "z": 0.0, "color": "#00D2FF" },
+    { "code": "residential", "nameAr": "الحي السكني", "nameEn": "Residential", "x": -150.0, "z": 100.0, "color": "#34D399" },
+    { "code": "industrial", "nameAr": "المنطقة الصناعية", "nameEn": "Industrial", "x": -200.0, "z": -100.0, "color": "#F59E0B" },
+    { "code": "commercial", "nameAr": "المنطقة التجارية", "nameEn": "Commercial", "x": 120.0, "z": 40.0, "color": "#A78BFA" },
+    { "code": "beach", "nameAr": "الشاطئ", "nameEn": "Beach", "x": 260.0, "z": 150.0, "color": "#38BDF8" },
+    { "code": "airport", "nameAr": "المطار", "nameEn": "Airport", "x": -260.0, "z": 200.0, "color": "#94A3B8" },
+    { "code": "port", "nameAr": "الميناء", "nameEn": "Port", "x": 160.0, "z": -210.0, "color": "#FB923C" },
+    { "code": "government", "nameAr": "الحكومة", "nameEn": "Government", "x": -40.0, "z": 160.0, "color": "#FACC15" },
+    { "code": "police", "nameAr": "الشرطة (MRPD)", "nameEn": "Police (MRPD)", "x": -120.0, "z": -140.0, "color": "#3B82F6" },
+    { "code": "medical", "nameAr": "المستشفى (EMS)", "nameEn": "Medical (EMS)", "x": 180.0, "z": -120.0, "color": "#EF4444" }
+  ],
+  "factions": [
+    { "code": "mrpd", "nameAr": "شرطة ميامي ار بي", "nameEn": "Miami RP Police Department", "type": "police" },
+    { "code": "ems", "nameAr": "إسعاف ومستشفى ميامي", "nameEn": "Miami RP Medical Services", "type": "medical" },
+    { "code": "gov", "nameAr": "حكومة مدينة ميامي", "nameEn": "Miami City Government", "type": "government" }
+  ],
+  "jobs": [
+    { "code": "taxi", "nameAr": "سائق تاكسي", "nameEn": "Taxi Driver", "salary": 250, "minLevel": 1, "district": "downtown" },
+    { "code": "bus", "nameAr": "سائق حافلة", "nameEn": "Bus Driver", "salary": 320, "minLevel": 1, "district": "commercial" },
+    { "code": "courier", "nameAr": "عامل توصيل", "nameEn": "Courier", "salary": 220, "minLevel": 1, "district": "residential" },
+    { "code": "trucker", "nameAr": "سائق شاحنات", "nameEn": "Trucker", "salary": 480, "minLevel": 2, "district": "port" },
+    { "code": "cleaner", "nameAr": "عامل نظافة", "nameEn": "City Cleaner", "salary": 180, "minLevel": 1, "district": "downtown" },
+    { "code": "fuel_attendant", "nameAr": "عامل محطة وقود", "nameEn": "Fuel Attendant", "salary": 210, "minLevel": 1, "district": "commercial" },
+    { "code": "mechanic", "nameAr": "ميكانيكي", "nameEn": "Mechanic", "salary": 380, "minLevel": 2, "district": "industrial" },
+    { "code": "restaurant", "nameAr": "موظف مطعم", "nameEn": "Restaurant Staff", "salary": 200, "minLevel": 1, "district": "beach" },
+    { "code": "fisher", "nameAr": "صياد", "nameEn": "Fisherman", "salary": 270, "minLevel": 1, "district": "beach" },
+    { "code": "dock_worker", "nameAr": "عامل ميناء", "nameEn": "Dock Worker", "salary": 300, "minLevel": 1, "district": "port" }
+  ],
+  "vehicles": [
+    { "modelCode": "palm_bike", "category": "motorcycle", "nameAr": "دراجة النخيل", "nameEn": "Palm Bike", "price": 2400, "fuelRate": 1 },
+    { "modelCode": "miami_sedan", "category": "sedan", "nameAr": "سيدان ميامي", "nameEn": "Miami Sedan", "price": 3500, "fuelRate": 2 },
+    { "modelCode": "work_pickup", "category": "pickup", "nameAr": "بيك أب عمل", "nameEn": "Work Pickup", "price": 5200, "fuelRate": 2 },
+    { "modelCode": "sunset_suv", "category": "suv", "nameAr": "إس يو في غروب", "nameEn": "Sunset SUV", "price": 7500, "fuelRate": 3 },
+    { "modelCode": "coast_sports", "category": "sports", "nameAr": "سبورت الساحل", "nameEn": "Coast Sports", "price": 18000, "fuelRate": 4 },
+    { "modelCode": "ocean_supercar", "category": "supercar", "nameAr": "سوبركار أوشن", "nameEn": "Ocean Supercar", "price": 45000, "fuelRate": 5 }
+  ],
+  "properties": [
+    { "code": "dt_apt_101", "type": "apartment", "district": "downtown", "price": 25000, "rent": 450, "x": 18.0, "z": -14.0 },
+    { "code": "dt_office_201", "type": "office", "district": "downtown", "price": 65000, "rent": 1200, "x": 42.0, "z": 28.0 },
+    { "code": "res_house_01", "type": "house", "district": "residential", "price": 40000, "rent": 700, "x": -135.0, "z": 85.0 },
+    { "code": "res_house_02", "type": "house", "district": "residential", "price": 55000, "rent": 900, "x": -162.0, "z": 110.0 },
+    { "code": "com_shop_01", "type": "shop", "district": "commercial", "price": 75000, "rent": 1500, "x": 110.0, "z": 45.0 },
+    { "code": "ind_garage_01", "type": "garage", "district": "industrial", "price": 30000, "rent": 500, "x": -195.0, "z": -90.0 },
+    { "code": "bch_apt_301", "type": "apartment", "district": "beach", "price": 90000, "rent": 1800, "x": 240.0, "z": 140.0 },
+    { "code": "bch_house_01", "type": "house", "district": "beach", "price": 150000, "rent": 2800, "x": 285.0, "z": 165.0 },
+    { "code": "port_garage_01", "type": "garage", "district": "port", "price": 48000, "rent": 850, "x": 160.0, "z": -210.0 },
+    { "code": "air_office_01", "type": "office", "district": "airport", "price": 110000, "rent": 2100, "x": -260.0, "z": 200.0 }
+  ],
+  "shopItems": [
+    { "id": "water_bottle", "nameAr": "زجاجة مياه", "nameEn": "Water Bottle", "category": "consumable", "price": 15, "weight": 0.5 },
+    { "id": "burger", "nameAr": "وجبة سريعة", "nameEn": "Burger Meal", "category": "consumable", "price": 40, "weight": 0.4 },
+    { "id": "bandage", "nameAr": "ضمادة طبية", "nameEn": "Medical Bandage", "category": "consumable", "price": 80, "weight": 0.2 },
+    { "id": "medkit", "nameAr": "حقيبة إسعاف", "nameEn": "Medkit", "category": "consumable", "price": 250, "weight": 1.0 },
+    { "id": "flashlight", "nameAr": "كشاف يدوي", "nameEn": "Flashlight", "category": "tool", "price": 95, "weight": 0.4 },
+    { "id": "fuel_can", "nameAr": "جركن وقود", "nameEn": "Fuel Can", "category": "tool", "price": 180, "weight": 3.0 },
+    { "id": "radio", "nameAr": "جهاز لاسلكي", "nameEn": "Walkie Radio", "category": "tool", "price": 350, "weight": 0.6 },
+    { "id": "repair_kit", "nameAr": "عدة إصلاح", "nameEn": "Repair Kit", "category": "tool", "price": 450, "weight": 2.5 },
+    { "id": "phone", "nameAr": "هاتف ذكي", "nameEn": "Smartphone", "category": "tool", "price": 600, "weight": 0.3 }
+  ]
+}

@@ -1,0 +1,60 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://UI/CharacterSelectScreen.gd" id="1_chars"]
+
+[node name="CharacterSelectScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("1_chars")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.04, 0.055, 0.085, 1)
+
+[node name="Panel" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -220.0
+offset_top = -170.0
+offset_right = 220.0
+offset_bottom = 170.0
+theme_override_constants/separation = 10
+
+[node name="Heading" type="Label" parent="Panel"]
+layout_mode = 2
+text = "Select or Create Character"
+horizontal_alignment = 1
+
+[node name="CharacterList" type="ItemList" parent="Panel"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 96)
+
+[node name="EnterWorldButton" type="Button" parent="Panel"]
+layout_mode = 2
+text = "Enter World"
+
+[node name="FirstNameInput" type="LineEdit" parent="Panel"]
+layout_mode = 2
+placeholder_text = "First Name (e.g. Marco)"
+
+[node name="LastNameInput" type="LineEdit" parent="Panel"]
+layout_mode = 2
+placeholder_text = "Last Name (e.g. Silva)"
+
+[node name="CreateButton" type="Button" parent="Panel"]
+layout_mode = 2
+text = "Create Character"
+
+[node name="StatusLabel" type="Label" parent="Panel"]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 2

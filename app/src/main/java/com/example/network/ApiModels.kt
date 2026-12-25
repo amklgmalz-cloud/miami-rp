@@ -7,7 +7,7 @@ data class ServerStatusResponse(
     val online: Boolean = false,
     val serverName: String = "",
     val host: String = "",
-    val port: Int = 7793,
+    val port: Int = 8080,
     val players: Int = 0,
     val maxPlayers: Int = 0,
     val gamemode: String = "",
@@ -58,7 +58,7 @@ data class NewsItemDto(
 data class BrandingConfigDto(
     val serverName: String,
     val serverHost: String,
-    val serverPort: Int = 7793,
+    val serverPort: Int = 8080,
     val logoUrl: String? = null,
     val splashBgUrl: String? = null,
     val homeBgUrl: String? = null,

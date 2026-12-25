@@ -10,8 +10,10 @@ object LauncherConfig {
     const val DEFAULT_API_BASE_URL = "https://miami-rp.amklgmalz.workers.dev/"
     const val DEFAULT_SERVER_NAME = "ميامي ار بي"
     const val DEFAULT_SERVER_NAME_EN = "Miami RP"
-    const val DEFAULT_SERVER_HOST = "45.154.98.154"
-    const val DEFAULT_SERVER_PORT = 7793
+    const val DEFAULT_SERVER_HOST = "127.0.0.1"
+    const val DEFAULT_SERVER_PORT = 8080
+    val LEGACY_REMOVED_HOSTS = setOf("45.154.98.154")
+    const val BUNDLED_GAME_VERSION = "0.5.0-alpha"
     const val DEFAULT_DISCORD_URL = "https://discord.gg/pQWK9BeSw"
     const val DEFAULT_WEBSITE_URL = "https://discord.gg/pQWK9BeSw"
     const val DEFAULT_SUPPORT_URL = "https://discord.gg/pQWK9BeSw"
@@ -22,9 +24,8 @@ object LauncherConfig {
     const val TEMP_SUFFIX = ".tmp"
     const val BACKUP_SUFFIX = ".bak"
     const val MAX_PLAYER_NAME_LENGTH = 24
-    const val UDP_QUERY_TIMEOUT_MS = 2_500
-    const val HTTP_CONNECT_TIMEOUT_SEC = 10L
-    const val HTTP_READ_TIMEOUT_SEC = 30L
+    const val HTTP_CONNECT_TIMEOUT_SEC = 5L
+    const val HTTP_READ_TIMEOUT_SEC = 15L
 }
 
 enum class AppLanguage(val code: String, val displayName: String, val isRtl: Boolean) {

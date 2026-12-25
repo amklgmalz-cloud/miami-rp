@@ -85,8 +85,8 @@ class SecurityUtilsTest {
         assertNull(SecurityUtils.normalizeApiBaseUrl("ftp://bad.host"))
         assertEquals("https://api.test.com/", SecurityUtils.normalizeApiBaseUrl("https://api.test.com"))
 
-        assertTrue(SecurityUtils.isValidSampNickname("Daived_1"))
-        assertFalse(SecurityUtils.isValidSampNickname("a"))
-        assertFalse(SecurityUtils.isValidSampNickname("bad name with spaces"))
+        assertTrue(SecurityUtils.isValidPlayerName("Daived_1"))
+        assertFalse(SecurityUtils.isValidPlayerName("a"))
+        assertFalse(SecurityUtils.isValidPlayerName("bad name with spaces"))
     }
 }

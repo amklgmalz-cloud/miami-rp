@@ -1,0 +1,43 @@
+{
+  "branding": {
+    "serverName": "ميامي ار بي",
+    "serverHost": "127.0.0.1",
+    "serverPort": 8080,
+    "discordUrl": "https://discord.gg/pQWK9BeSw",
+    "websiteUrl": "https://discord.gg/pQWK9BeSw",
+    "supportUrl": "https://discord.gg/pQWK9BeSw",
+    "logoUrl": null,
+    "splashBgUrl": null,
+    "homeBgUrl": null
+  },
+  "version": {
+    "version": "1.0.1-test",
+    "releaseType": "mandatory",
+    "titleAr": "تحديث إجباري تجريبي — ملفات MIAMI RP",
+    "titleEn": "Mandatory Test Update — MIAMI RP Files",
+    "notesAr": "أول تجربة تحديث إجباري تلقائي عبر GitHub + Cloudflare D1. تم حذف SA-MP بالكامل وتحميل بيانات عالم MIAMI RP (10 مناطق، 10 وظائف، 6 مركبات، 10 عقارات).",
+    "notesEn": "First automated mandatory update via GitHub + Cloudflare D1. SA-MP removed and MIAMI RP game data bundled.",
+    "minAppVersion": "1.0.0"
+  },
+  "replaceManifestFiles": true,
+  "bundledFiles": [
+    {
+      "localPath": "files/miami_rp/game_data.json",
+      "relativePath": "miami_rp/game_data.json",
+      "fileType": "DATA",
+      "required": true
+    }
+  ],
+  "externalLinks": [],
+  "news": [
+    {
+      "id": "mandatory-test-1-0-1",
+      "titleAr": "تحديث إجباري تجريبي (1.0.1-test)",
+      "titleEn": "Mandatory Test Update (1.0.1-test)",
+      "bodyAr": "تم تفعيل النشر التلقائي من GitHub إلى لوحة الإدارة واللانشر مباشرة. كل تعديل يُنشر الآن تلقائيًا مع تحقق SHA-256.",
+      "bodyEn": "Automated GitHub-to-Cloudflare publishing is now live. Every release syncs automatically with SHA-256 verification.",
+      "category": "update",
+      "pinned": true
+    }
+  ]
+}

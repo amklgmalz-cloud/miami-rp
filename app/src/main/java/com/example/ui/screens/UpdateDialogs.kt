@@ -26,10 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.FormatUtils
 import com.example.core.LauncherStrings
-import com.example.core.SampClientInfo
-import com.example.core.SampLaunchResult
-import com.example.core.SampLauncherBridge
+import com.example.data.MiamiRpCatalog
 import com.example.database.VersionHistoryEntity
 import com.example.network.UpdateManifestResponse
 import com.example.ui.components.DarkGlassButton
@@ -98,7 +96,7 @@ fun UpdateDetectedModal(
         else -> manifest.titleEn.ifBlank { strings.newUpdateTitle }
     }
     val notes = if (strings.isArabic) manifest.notesAr else manifest.notesEn
-    val sizeText = SampLauncherBridge.formatByteSize(
+    val sizeText = FormatUtils.formatByteSize(
         if (deltaBytes > 0L) deltaBytes else manifest.totalSizeBytes,
     )
 
@@ -331,7 +329,7 @@ fun FileRepairDialog(
                         }
                     } else {
                         Text(
-                            text = strings.updateSizeLabel(SampLauncherBridge.formatByteSize(report.totalDownloadBytes)),
+                            text = strings.updateSizeLabel(FormatUtils.formatByteSize(report.totalDownloadBytes)),
                             style = MaterialTheme.typography.labelLarge,
                             color = BrandOrangeMid,
                         )
@@ -452,7 +450,7 @@ fun VersionHistoryDialog(
                                         color = if (item.isInstalled) AccentEmerald else TextPrimary,
                                     )
                                     Text(
-                                        text = SampLauncherBridge.formatByteSize(item.totalSizeBytes),
+                                        text = FormatUtils.formatByteSize(item.totalSizeBytes),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextMuted,
                                     )
@@ -480,19 +478,29 @@ fun VersionHistoryDialog(
 }
 
 @Composable
-fun SampClientDialog(
-    clients: List<SampClientInfo>,
-    launchResult: SampLaunchResult?,
+fun GameFilesInfoDialog(
+    catalog: MiamiRpCatalog,
     serverHost: String,
     serverPort: Int,
+    isServerOnline: Boolean,
     strings: LauncherStrings,
-    onRetryLaunch: () -> Unit,
+    onEnterWorld: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var copiedIp by remember { mutableStateOf(false) }
     val targetAddress = "$serverHost:$serverPort"
-    val hasInstalledClient = clients.any { it.isInstalled }
+
+    val assetRows = remember(catalog, strings.isArabic) {
+        listOf(
+            (if (strings.isArabic) "مناطق مدينة ميامي" else "Miami Districts") to "${catalog.districts.size}",
+            (if (strings.isArabic) "الوظائف" else "Jobs") to "${catalog.jobs.size}",
+            (if (strings.isArabic) "المركبات" else "Vehicles") to "${catalog.vehicles.size}",
+            (if (strings.isArabic) "العقارات" else "Properties") to "${catalog.properties.size}",
+            (if (strings.isArabic) "عناصر المتجر" else "Shop Items") to "${catalog.shopItems.size}",
+            (if (strings.isArabic) "القطاعات الرسمية (MRPD / EMS / GOV)" else "Factions") to "${catalog.factions.size}",
+        )
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -501,7 +509,7 @@ fun SampClientDialog(
         GlassCard(
             modifier = Modifier
                 .padding(horizontal = 20.dp)
-                .widthIn(max = 600.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth(),
             cornerRadius = 24.dp,
             fillColor = LauncherObsidian.copy(alpha = 0.94f),
@@ -530,7 +538,7 @@ fun SampClientDialog(
                         text = targetAddress,
                         fontFamily = ChakraPetchFontFamily,
                         fontSize = 12.sp,
-                        color = BrandOrangeMid,
+                        color = if (isServerOnline) AccentEmerald else BrandOrangeMid,
                     )
                 }
 
@@ -546,15 +554,14 @@ fun SampClientDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.WarningAmber,
+                        imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = null,
-                        tint = StatusWarningAmber,
+                        tint = AccentEmerald,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = launchResult?.let { if (strings.isArabic) it.messageAr else it.messageEn }
-                            ?: strings.sampPcWarning,
+                        text = strings.sampPcWarning,
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary,
                     )
@@ -563,10 +570,10 @@ fun SampClientDialog(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 156.dp),
+                    modifier = Modifier.heightIn(max = 176.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(clients, key = { it.packageName }) { client ->
+                    items(assetRows, key = { it.first }) { (label, count) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -577,30 +584,17 @@ fun SampClientDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = client.displayName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary,
-                                )
-                                Text(
-                                    text = if (strings.isArabic) client.protocolNoteAr else client.protocolNoteEn,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextMuted,
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            val badgeColor = if (client.isInstalled) AccentEmerald else StatusOfflineRed
+                            Text(text = label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(badgeColor.copy(alpha = 0.16f))
+                                    .background(AccentEmerald.copy(alpha = 0.16f))
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text(
-                                    text = if (client.isInstalled) strings.sampInstalledBadge else strings.sampMissingBadge,
+                                    text = "$count • ${strings.sampInstalledBadge}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = badgeColor,
+                                    color = AccentEmerald,
                                 )
                             }
                         }
@@ -613,24 +607,14 @@ fun SampClientDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hasInstalledClient) {
-                        OrangeGradientButton(
-                            text = strings.sampLaunchAttempt,
-                            onClick = onRetryLaunch,
-                            height = 48.dp,
-                            modifier = Modifier.weight(1.2f),
-                            testTag = "samp_retry_launch_button",
-                        )
-                    } else {
-                        OrangeGradientButton(
-                            text = if (strings.isArabic) "تثبيت SA-MP Launcher" else "Install SA-MP Launcher",
-                            onClick = { SampLauncherBridge.openClientStore(context) },
-                            leadingIcon = Icons.Rounded.Download,
-                            height = 48.dp,
-                            modifier = Modifier.weight(1.35f),
-                            testTag = "samp_install_store_button",
-                        )
-                    }
+                    OrangeGradientButton(
+                        text = strings.sampLaunchAttempt,
+                        onClick = onEnterWorld,
+                        leadingIcon = Icons.Rounded.PlayArrow,
+                        height = 48.dp,
+                        modifier = Modifier.weight(1.25f),
+                        testTag = "enter_world_button",
+                    )
 
                     DarkGlassButton(
                         text = if (copiedIp) {
@@ -640,13 +624,13 @@ fun SampClientDialog(
                         },
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("Miami RP Server", targetAddress))
+                            cm?.setPrimaryClip(ClipData.newPlainText("MIAMI RP Server", targetAddress))
                             copiedIp = true
                         },
                         leadingIcon = Icons.Rounded.ContentCopy,
                         height = 48.dp,
-                        modifier = Modifier.weight(0.85f),
-                        testTag = "samp_copy_ip_button",
+                        modifier = Modifier.weight(0.9f),
+                        testTag = "copy_server_ip_button",
                     )
 
                     DarkGlassButton(
@@ -654,7 +638,7 @@ fun SampClientDialog(
                         onClick = onDismiss,
                         height = 48.dp,
                         modifier = Modifier.weight(0.65f),
-                        testTag = "samp_close_button",
+                        testTag = "game_files_close_button",
                     )
                 }
             }

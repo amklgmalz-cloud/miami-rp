@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.LauncherConfig
 import com.example.core.LauncherStrings
-import com.example.core.SampLauncherBridge
+import com.example.core.FormatUtils
 import com.example.ui.components.AnimatedAmberProgressBar
 import com.example.ui.components.DarkGlassButton
 import com.example.ui.components.GlassCard
@@ -79,11 +79,11 @@ fun UpdateDownloadingScreen(
 
     val progress = state.downloadProgress
     val serverName = state.branding?.serverName ?: LauncherConfig.DEFAULT_SERVER_NAME
-    val downloadedText = SampLauncherBridge.formatByteSize(progress.downloadedBytes)
-    val totalText = SampLauncherBridge.formatByteSize(progress.totalBytes)
-    val speedText = SampLauncherBridge.formatSpeed(progress.speedBytesPerSec)
+    val downloadedText = FormatUtils.formatByteSize(progress.downloadedBytes)
+    val totalText = FormatUtils.formatByteSize(progress.totalBytes)
+    val speedText = FormatUtils.formatSpeed(progress.speedBytesPerSec)
     val remainingBytes = (progress.totalBytes - progress.downloadedBytes).coerceAtLeast(0L)
-    val etaText = SampLauncherBridge.formatEta(remainingBytes, progress.speedBytesPerSec, strings.isArabic)
+    val etaText = FormatUtils.formatEta(remainingBytes, progress.speedBytesPerSec, strings.isArabic)
     val isPaused = progress.phase == DownloadPhase.PAUSED
     val isFailed = progress.phase == DownloadPhase.FAILED || progress.phase == DownloadPhase.ROLLED_BACK
 

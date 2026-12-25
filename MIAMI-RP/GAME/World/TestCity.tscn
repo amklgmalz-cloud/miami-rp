@@ -1,0 +1,298 @@
+[gd_scene load_steps=39 format=3]
+
+[ext_resource type="Script" path="res://World/CityBuilder.gd" id="1_builder"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_Ocean"]
+albedo_color = Color(0.04, 0.42, 0.58, 1)
+roughness = 0.22
+metallic = 0.15
+
+[sub_resource type="PlaneMesh" id="Mesh_Ocean"]
+size = Vector2(960, 960)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Ground"]
+albedo_color = Color(0.28, 0.48, 0.30, 1)
+roughness = 0.92
+
+[sub_resource type="BoxShape3D" id="Shape_Ground"]
+size = Vector3(222, 1, 222)
+
+[sub_resource type="BoxMesh" id="Mesh_Ground"]
+size = Vector3(222, 1, 222)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Sand"]
+albedo_color = Color(0.86, 0.78, 0.58, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="Mesh_Beach"]
+size = Vector3(26, 0.8, 232)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Asphalt"]
+albedo_color = Color(0.16, 0.17, 0.20, 1)
+roughness = 0.86
+
+[sub_resource type="BoxMesh" id="Mesh_RoadNS"]
+size = Vector3(14, 0.04, 218)
+
+[sub_resource type="BoxMesh" id="Mesh_RoadEW"]
+size = Vector3(218, 0.04, 14)
+
+[sub_resource type="BoxMesh" id="Mesh_LoopNS"]
+size = Vector3(10, 0.04, 126)
+
+[sub_resource type="BoxMesh" id="Mesh_LoopEW"]
+size = Vector3(126, 0.04, 10)
+
+[sub_resource type="StandardMaterial3D" id="Mat_Sidewalk"]
+albedo_color = Color(0.76, 0.75, 0.72, 1)
+roughness = 0.88
+
+[sub_resource type="BoxMesh" id="Mesh_Plaza"]
+size = Vector3(34, 0.16, 34)
+
+[sub_resource type="BoxShape3D" id="Shape_Plaza"]
+size = Vector3(34, 0.16, 34)
+
+[sub_resource type="StandardMaterial3D" id="Mat_FountainWater"]
+albedo_color = Color(0.05, 0.76, 0.88, 1)
+roughness = 0.12
+emission_enabled = true
+emission = Color(0.02, 0.65, 0.85, 1)
+emission_energy_multiplier = 0.55
+
+[sub_resource type="CylinderMesh" id="Mesh_FountainRim"]
+top_radius = 4.2
+bottom_radius = 4.5
+height = 0.85
+
+[sub_resource type="CylinderShape3D" id="Shape_Fountain"]
+radius = 4.5
+height = 0.85
+
+[sub_resource type="CylinderMesh" id="Mesh_FountainWater"]
+top_radius = 3.6
+bottom_radius = 3.6
+height = 0.72
+
+[sub_resource type="StandardMaterial3D" id="Mat_Teal"]
+albedo_color = Color(0.16, 0.72, 0.74, 1)
+roughness = 0.52
+
+[sub_resource type="StandardMaterial3D" id="Mat_Coral"]
+albedo_color = Color(0.95, 0.52, 0.45, 1)
+roughness = 0.55
+
+[sub_resource type="StandardMaterial3D" id="Mat_Glass"]
+albedo_color = Color(0.24, 0.48, 0.66, 1)
+roughness = 0.25
+metallic = 0.55
+
+[sub_resource type="StandardMaterial3D" id="Mat_SandStone"]
+albedo_color = Color(0.92, 0.85, 0.72, 1)
+roughness = 0.68
+
+[sub_resource type="StandardMaterial3D" id="Mat_Navy"]
+albedo_color = Color(0.16, 0.26, 0.46, 1)
+roughness = 0.55
+
+[sub_resource type="StandardMaterial3D" id="Mat_White"]
+albedo_color = Color(0.94, 0.95, 0.97, 1)
+roughness = 0.60
+
+[sub_resource type="BoxShape3D" id="Shape_B1"]
+size = Vector3(22, 38, 18)
+
+[sub_resource type="BoxMesh" id="Mesh_B1"]
+size = Vector3(22, 38, 18)
+
+[sub_resource type="BoxShape3D" id="Shape_B2"]
+size = Vector3(26, 24, 16)
+
+[sub_resource type="BoxMesh" id="Mesh_B2"]
+size = Vector3(26, 24, 16)
+
+[sub_resource type="BoxShape3D" id="Shape_B3"]
+size = Vector3(20, 46, 20)
+
+[sub_resource type="BoxMesh" id="Mesh_B3"]
+size = Vector3(20, 46, 20)
+
+[sub_resource type="BoxShape3D" id="Shape_B4"]
+size = Vector3(28, 16, 18)
+
+[sub_resource type="BoxMesh" id="Mesh_B4"]
+size = Vector3(28, 16, 18)
+
+[sub_resource type="BoxShape3D" id="Shape_B5"]
+size = Vector3(24, 20, 18)
+
+[sub_resource type="BoxMesh" id="Mesh_B5"]
+size = Vector3(24, 20, 18)
+
+[sub_resource type="BoxShape3D" id="Shape_B6"]
+size = Vector3(22, 12, 18)
+
+[sub_resource type="BoxMesh" id="Mesh_B6"]
+size = Vector3(22, 12, 18)
+
+[node name="TestCity" type="Node3D"]
+script = ExtResource("1_builder")
+
+[node name="Ocean" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.75, 0)
+mesh = SubResource("Mesh_Ocean")
+material_override = SubResource("Mat_Ocean")
+
+[node name="Ground" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("Shape_Ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("Mesh_Ground")
+material_override = SubResource("Mat_Ground")
+
+[node name="EastBeachStrip" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 122, -0.58, 0)
+mesh = SubResource("Mesh_Beach")
+material_override = SubResource("Mat_Sand")
+
+[node name="Roads" type="Node3D" parent="."]
+
+[node name="MainAvenueNS" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.015, 0)
+mesh = SubResource("Mesh_RoadNS")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="MainAvenueEW" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.015, 0)
+mesh = SubResource("Mesh_RoadEW")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="WestLoopRoad" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -58, 0.015, 0)
+mesh = SubResource("Mesh_LoopNS")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="EastLoopRoad" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 58, 0.015, 0)
+mesh = SubResource("Mesh_LoopNS")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="NorthLoopRoad" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.015, -58)
+mesh = SubResource("Mesh_LoopEW")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="SouthLoopRoad" type="MeshInstance3D" parent="Roads"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.015, 58)
+mesh = SubResource("Mesh_LoopEW")
+material_override = SubResource("Mat_Asphalt")
+
+[node name="CentralPlaza" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CentralPlaza"]
+shape = SubResource("Shape_Plaza")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="CentralPlaza"]
+mesh = SubResource("Mesh_Plaza")
+material_override = SubResource("Mat_Sidewalk")
+
+[node name="Fountain" type="StaticBody3D" parent="CentralPlaza"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CentralPlaza/Fountain"]
+shape = SubResource("Shape_Fountain")
+
+[node name="RimMesh" type="MeshInstance3D" parent="CentralPlaza/Fountain"]
+mesh = SubResource("Mesh_FountainRim")
+material_override = SubResource("Mat_White")
+
+[node name="WaterMesh" type="MeshInstance3D" parent="CentralPlaza/Fountain"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0)
+mesh = SubResource("Mesh_FountainWater")
+material_override = SubResource("Mat_FountainWater")
+
+[node name="Buildings" type="Node3D" parent="."]
+
+[node name="OceanTealTower" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 19, -34)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/OceanTealTower"]
+shape = SubResource("Shape_B1")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/OceanTealTower"]
+mesh = SubResource("Mesh_B1")
+material_override = SubResource("Mat_Teal")
+
+[node name="SunsetCoralHotel" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 12, -34)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/SunsetCoralHotel"]
+shape = SubResource("Shape_B2")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/SunsetCoralHotel"]
+mesh = SubResource("Mesh_B2")
+material_override = SubResource("Mat_Coral")
+
+[node name="BiscayneGlassTower" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 34, 23, 34)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/BiscayneGlassTower"]
+shape = SubResource("Shape_B3")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/BiscayneGlassTower"]
+mesh = SubResource("Mesh_B3")
+material_override = SubResource("Mat_Glass")
+
+[node name="ArtDecoApartments" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34, 8, 34)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/ArtDecoApartments"]
+shape = SubResource("Shape_B4")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/ArtDecoApartments"]
+mesh = SubResource("Mesh_B4")
+material_override = SubResource("Mat_SandStone")
+
+[node name="MiamiMedicalCenter" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 82, 10, -28)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/MiamiMedicalCenter"]
+shape = SubResource("Shape_B5")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/MiamiMedicalCenter"]
+mesh = SubResource("Mesh_B5")
+material_override = SubResource("Mat_White")
+
+[node name="PoliceHeadquarters" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -82, 6, -28)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/PoliceHeadquarters"]
+shape = SubResource("Shape_B6")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/PoliceHeadquarters"]
+mesh = SubResource("Mesh_B6")
+material_override = SubResource("Mat_Navy")
+
+[node name="BayviewResidences" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 82, 12, 32)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/BayviewResidences"]
+shape = SubResource("Shape_B2")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/BayviewResidences"]
+mesh = SubResource("Mesh_B2")
+material_override = SubResource("Mat_Coral")
+
+[node name="HarborOffices" type="StaticBody3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -82, 19, 32)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Buildings/HarborOffices"]
+shape = SubResource("Shape_B1")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Buildings/HarborOffices"]
+mesh = SubResource("Mesh_B1")
+material_override = SubResource("Mat_Teal")

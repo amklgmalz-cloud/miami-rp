@@ -148,9 +148,9 @@ object SecurityUtils {
     }
 
     /**
-     * SA-MP nickname format check (3–24 ASCII characters matching SA-MP server protocol limits).
+     * Player name format check (3–24 ASCII characters).
      */
-    fun isValidSampNickname(name: String): Boolean {
+    fun isValidPlayerName(name: String): Boolean {
         return PLAYER_NAME_REGEX.matches(name.trim())
     }
 

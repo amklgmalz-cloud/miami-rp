@@ -283,7 +283,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // SA-MP Server Connection (Update backend URL is intentionally hidden and managed automatically)
+                // MIAMI RP Server Connection (Update backend URL is intentionally hidden and managed automatically)
                 item(key = "endpoints_card") {
                     GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -318,7 +318,7 @@ fun SettingsScreen(
                             OrangeGradientButton(
                                 text = strings.save,
                                 onClick = {
-                                    val port = portInput.toIntOrNull() ?: 7793
+                                    val port = portInput.toIntOrNull() ?: com.example.core.LauncherConfig.DEFAULT_SERVER_PORT
                                     val ok = onSaveServerAddress(hostInput, port)
                                     endpointError = !ok
                                     endpointSaved = ok

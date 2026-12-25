@@ -12,7 +12,7 @@ import com.example.database.ServerBrandingEntity
 import com.example.database.VersionHistoryEntity
 import com.example.network.LauncherNetworkClient
 import com.example.network.ManifestFileDto
-import com.example.network.SampQueryClient
+import com.example.network.MiamiRpHealthClient
 import com.example.network.ServerStatusResponse
 import com.example.network.TelemetryEventRequest
 import com.example.network.UpdateManifestResponse
@@ -49,27 +49,41 @@ class LauncherRepository(private val context: Context) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    private fun sanitizeHost(host: String?): Pair<String, Boolean> {
+        val clean = host?.trim().orEmpty()
+        return if (clean.isEmpty() || clean in LauncherConfig.LEGACY_REMOVED_HOSTS) {
+            LauncherConfig.DEFAULT_SERVER_HOST to true
+        } else {
+            clean to false
+        }
+    }
+
     suspend fun fetchBranding(apiBaseUrl: String): ServerBrandingEntity? = withContext(Dispatchers.IO) {
         val api = LauncherNetworkClient.createService(apiBaseUrl, okHttpClient) ?: return@withContext null
         try {
             val dto = api.getBranding()
+            val (safeHost, replacedLegacy) = sanitizeHost(dto.serverHost)
+            val safePort = if (replacedLegacy) LauncherConfig.DEFAULT_SERVER_PORT else dto.serverPort.coerceIn(1, 65535)
             val entity = ServerBrandingEntity(
                 id = 1,
                 serverName = dto.serverName.ifBlank { LauncherConfig.DEFAULT_SERVER_NAME },
-                serverHost = dto.serverHost.ifBlank { LauncherConfig.DEFAULT_SERVER_HOST },
-                serverPort = dto.serverPort.coerceIn(1, 65535),
+                serverHost = safeHost,
+                serverPort = safePort,
                 logoUrl = dto.logoUrl?.takeIf { SecurityUtils.isSafeExternalUrl(it) },
                 splashBgUrl = dto.splashBgUrl?.takeIf { SecurityUtils.isSafeExternalUrl(it) },
                 homeBgUrl = dto.homeBgUrl?.takeIf { SecurityUtils.isSafeExternalUrl(it) },
                 discordUrl = dto.discordUrl.takeIf { SecurityUtils.isSafeExternalUrl(it) } ?: LauncherConfig.DEFAULT_DISCORD_URL,
                 websiteUrl = dto.websiteUrl.takeIf { SecurityUtils.isSafeExternalUrl(it) } ?: LauncherConfig.DEFAULT_WEBSITE_URL,
                 supportUrl = dto.supportUrl.takeIf { SecurityUtils.isSafeExternalUrl(it) } ?: LauncherConfig.DEFAULT_SUPPORT_URL,
-                currentManifestVersion = dto.latestManifestVersion,
+                currentManifestVersion = dto.latestManifestVersion.ifBlank { LauncherConfig.BUNDLED_GAME_VERSION },
             )
             database.brandingDao().saveBranding(entity)
             entity
         } catch (_: Exception) {
-            database.brandingDao().getBrandingSnapshot()
+            database.brandingDao().getBrandingSnapshot()?.let { cached ->
+                val (safeHost, replaced) = sanitizeHost(cached.serverHost)
+                if (replaced) cached.copy(serverHost = safeHost, serverPort = LauncherConfig.DEFAULT_SERVER_PORT) else cached
+            }
         }
     }
 
@@ -78,36 +92,30 @@ class LauncherRepository(private val context: Context) {
         host: String,
         port: Int,
     ): ServerStatusResponse = withContext(Dispatchers.IO) {
-        // 1. Prefer real direct UDP SA-MP query when reachable for genuine ping & player count
-        val directUdp = SampQueryClient.query(host, port)
-        if (directUdp != null) {
+        val (safeHost, replaced) = sanitizeHost(host)
+        val safePort = if (replaced) LauncherConfig.DEFAULT_SERVER_PORT else port.coerceIn(1, 65535)
+
+        // Query the standalone MIAMI RP Node.js server directly via HTTP/HTTPS `/api/health`
+        val health = MiamiRpHealthClient.query(safeHost, safePort, okHttpClient)
+        if (health != null) {
             return@withContext ServerStatusResponse(
-                online = true,
-                serverName = directUdp.hostname.ifBlank { LauncherConfig.DEFAULT_SERVER_NAME },
-                host = host,
-                port = port,
-                players = directUdp.players,
-                maxPlayers = directUdp.maxPlayers,
-                gamemode = directUdp.gamemode,
-                pingMs = directUdp.pingMs,
+                online = health.online,
+                serverName = LauncherConfig.DEFAULT_SERVER_NAME,
+                host = safeHost,
+                port = safePort,
+                players = health.onlinePlayers,
+                maxPlayers = health.maxPlayers,
+                gamemode = "MIAMI RP v${health.latestVersion}",
+                pingMs = health.pingMs,
             )
         }
 
-        // 2. Fallback to LauncherAPI backend status endpoint
-        val api = LauncherNetworkClient.createService(apiBaseUrl, okHttpClient)
-        if (api != null) {
-            try {
-                return@withContext api.getServerStatus()
-            } catch (_: Exception) {
-                // Fall through to honest Offline response
-            }
-        }
-
+        // Honest offline state when no VPS or local MIAMI RP server is running yet
         ServerStatusResponse(
             online = false,
             serverName = LauncherConfig.DEFAULT_SERVER_NAME,
-            host = host,
-            port = port,
+            host = safeHost,
+            port = safePort,
             players = 0,
             maxPlayers = 0,
             pingMs = null,

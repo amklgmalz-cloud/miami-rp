@@ -1,0 +1,79 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://Player/PlayerController.gd" id="1_player"]
+[ext_resource type="Script" path="res://UI/TouchControls.gd" id="2_touch"]
+[ext_resource type="Script" path="res://UI/GameHud.gd" id="3_hud"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(160, 1, 160)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(160, 1, 160)
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.4
+height = 1.8
+
+[node name="DowntownBlock" type="Node3D"]
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 40, 0)
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("BoxMesh_ground")
+
+[node name="PlayerSpawn" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PlayerSpawn"]
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Camera3D" type="Camera3D" parent="PlayerSpawn"]
+transform = Transform3D(1, 0, 0, 0, 0.906, 0.423, 0, -0.423, 0.906, 0, 4.5, 7.5)
+current = true
+
+[node name="TouchControls" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("2_touch")
+
+[node name="Hud" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("3_hud")
+
+[node name="TopBar" type="HBoxContainer" parent="Hud"]
+layout_mode = 1
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 680.0
+offset_bottom = 44.0
+theme_override_constants/separation = 20
+
+[node name="CashLabel" type="Label" parent="Hud/TopBar"]
+layout_mode = 2
+text = "Cash: $0"
+
+[node name="BankLabel" type="Label" parent="Hud/TopBar"]
+layout_mode = 2
+text = "Bank: $0"
+
+[node name="DistrictLabel" type="Label" parent="Hud/TopBar"]
+layout_mode = 2
+text = "District: DOWNTOWN"
+
+[node name="PlayersLabel" type="Label" parent="Hud/TopBar"]
+layout_mode = 2
+text = "Nearby: 0"

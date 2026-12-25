@@ -9,11 +9,10 @@ import com.example.core.AppLanguage
 import com.example.core.LauncherConfig
 import com.example.core.LauncherPreferences
 import com.example.core.LauncherPreferencesStore
-import com.example.core.SampClientInfo
-import com.example.core.SampLaunchResult
-import com.example.core.SampLauncherBridge
 import com.example.core.SecurityUtils
 import com.example.data.LauncherRepository
+import com.example.data.MiamiRpCatalog
+import com.example.data.MiamiRpCatalogLoader
 import com.example.database.CachedNewsEntity
 import com.example.database.ServerBrandingEntity
 import com.example.database.VersionHistoryEntity
@@ -40,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class LauncherDestination {
     SPLASH,
     HOME,
+    GAME_WORLD,
     UPDATE_DOWNLOADING,
     UPDATE_COMPLETE,
     NEWS,
@@ -86,9 +86,8 @@ data class LauncherUiState(
     val isScanningFiles: Boolean = false,
     val scanReport: IntegrityScanReport? = null,
     val showVersionHistoryDialog: Boolean = false,
-    val showSampClientDialog: Boolean = false,
-    val sampClients: List<SampClientInfo> = emptyList(),
-    val lastLaunchResult: SampLaunchResult? = null,
+    val showGameFilesDialog: Boolean = false,
+    val gameCatalog: MiamiRpCatalog = MiamiRpCatalog(),
     val toastMessage: String? = null,
     val isBackendConnected: Boolean = false,
     val appVersionName: String = "1.0.0",
@@ -111,7 +110,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         observeLocalStores()
-        refreshSampClients()
+        _uiState.update { it.copy(gameCatalog = MiamiRpCatalogLoader.load(context)) }
         runStartupSequence()
     }
 
@@ -205,7 +204,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            // Step 4: Live SA-MP server status + cached news
+            // Step 4: Live MIAMI RP server health + cached news
             val host = brand?.serverHost ?: prefs.serverHost
             val port = brand?.serverPort ?: prefs.serverPort
             val status = repository.fetchServerStatus(prefs.apiBaseUrl, host, port)
@@ -278,8 +277,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun handleBack(): Boolean {
         val state = _uiState.value
-        if (state.showSampClientDialog) {
-            dismissSampClientDialog()
+        if (state.showGameFilesDialog) {
+            dismissGameFilesDialog()
             return true
         }
         if (state.showRepairDialog) {
@@ -534,7 +533,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun savePlayerName(name: String): Boolean {
-        if (!SecurityUtils.isValidSampNickname(name)) return false
+        if (!SecurityUtils.isValidPlayerName(name)) return false
         viewModelScope.launch { prefsStore.setPlayerName(name.trim()) }
         return true
     }
@@ -564,10 +563,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(toastMessage = null) }
     }
 
-    fun refreshSampClients() {
-        _uiState.update { it.copy(sampClients = SampLauncherBridge.inspectClients(context)) }
-    }
-
     fun onPlayClicked() {
         val state = _uiState.value
         val mandatory = state.pendingManifest?.releaseType.equals("mandatory", true) &&
@@ -576,27 +571,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(showUpdateDialog = true) }
             return
         }
-        refreshSampClients()
-        val host = state.branding?.serverHost ?: state.preferences.serverHost
-        val port = state.branding?.serverPort ?: state.preferences.serverPort
-        val result = SampLauncherBridge.launchServer(context, host, port, state.preferences.playerName)
-        if (!result.launched) {
-            _uiState.update {
-                it.copy(
-                    lastLaunchResult = result,
-                    showSampClientDialog = true,
-                )
-            }
+        _uiState.update {
+            it.copy(
+                showGameFilesDialog = false,
+                destination = LauncherDestination.GAME_WORLD,
+            )
         }
     }
 
-    fun openSampClientDialog() {
-        refreshSampClients()
-        _uiState.update { it.copy(showSampClientDialog = true, lastLaunchResult = null) }
+    fun openGameFilesDialog() {
+        _uiState.update { it.copy(showGameFilesDialog = true) }
     }
 
-    fun dismissSampClientDialog() {
-        _uiState.update { it.copy(showSampClientDialog = false) }
+    fun dismissGameFilesDialog() {
+        _uiState.update { it.copy(showGameFilesDialog = false) }
     }
 
     fun openExternalUrl(rawUrl: String) {
