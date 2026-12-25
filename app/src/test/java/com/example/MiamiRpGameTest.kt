@@ -86,11 +86,11 @@ class MiamiRpGameTest {
         assertEquals("MIAMI RP", catalog.gameName)
         assertEquals(LauncherConfig.BUNDLED_GAME_VERSION, catalog.version)
         assertEquals(10, catalog.districts.size)
-        assertEquals(3, catalog.factions.size)
-        assertEquals(10, catalog.jobs.size)
-        assertEquals(6, catalog.vehicles.size)
-        assertEquals(10, catalog.properties.size)
-        assertEquals(9, catalog.shopItems.size)
+        assertEquals(6, catalog.factions.size)
+        assertEquals(20, catalog.jobs.size)
+        assertEquals(5, catalog.vehicles.size)
+        assertEquals(8, catalog.properties.size)
+        assertEquals(15, catalog.shopItems.size)
     }
 
     @Test

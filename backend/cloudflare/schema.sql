@@ -101,5 +101,5 @@ INSERT OR IGNORE INTO branding (
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
-  '1.0.2-mandatory'
+  '1.0.3-mylife-v16'
 );

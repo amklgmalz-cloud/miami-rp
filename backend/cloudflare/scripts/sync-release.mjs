@@ -217,10 +217,20 @@ function main() {
 
   fs.writeFileSync(OUT_SQL_PATH, lines.join('\n'), 'utf8');
 
+  const gu = release.gameUpdate || {};
+  assertHttps(gu.link, 'gameUpdate.link');
+  const gameUpdateObj = {
+    version: Math.max(1, Number(gu.version || 16)),
+    link: gu.link ? String(gu.link).trim() : '',
+    releaseType: ['mandatory', 'optional', 'urgent'].includes(gu.releaseType) ? gu.releaseType : releaseType,
+    notes: String(gu.notes || ''),
+  };
+
   const releaseBundle = {
     releaseId,
     branding: brandingObj,
     version: versionObj,
+    gameUpdate: gameUpdateObj,
     replaceManifestFiles: Boolean(release.replaceManifestFiles),
     bundledFiles: bundledOut,
     externalLinks: externalOut,

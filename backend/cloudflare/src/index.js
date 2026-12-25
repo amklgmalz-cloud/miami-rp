@@ -479,9 +479,30 @@ export default {
           gitopsError: lastGitopsError,
           activeReleaseId: GITOPS_RELEASE.releaseId,
           releaseVersion: GITOPS_RELEASE.version.version,
+          gameVersionCode: GITOPS_RELEASE.gameUpdate?.version || 16,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
+        });
+      }
+
+      // ---------- Godot Game Forced-Update Endpoint (MyLife-v16 UPDATE_URL) ----------
+      if (method === 'GET' && path === '/api/v1/game-update') {
+        const gu = GITOPS_RELEASE.gameUpdate || { version: 16, link: '', releaseType: 'mandatory', notes: '' };
+        let link = isSafeHttpsUrl(gu.link) ? gu.link.trim() : '';
+        if (!link && hasDb(env)) {
+          const apkRow = await env.DB.prepare(
+            "SELECT external_url FROM manifest_files WHERE file_type = 'APK' AND external_url IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
+          ).first();
+          if (apkRow && isSafeHttpsUrl(apkRow.external_url)) {
+            link = apkRow.external_url.trim();
+          }
+        }
+        return json({
+          version: Number(gu.version || 16),
+          link,
+          releaseType: gu.releaseType || 'mandatory',
+          notes: gu.notes || '',
         });
       }
 
