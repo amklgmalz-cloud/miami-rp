@@ -15,7 +15,7 @@ const CARS = [["فيات", 300, 16, Color.CRIMSON], ["ملاكي", 900, 20, Colo
 const PETS = [["قطة", 250, 0.6, Color.ORANGE], ["كلب", 400, 1.0, Color.SIENNA], ["خروف", 700, 1.1, Color.WHITE_SMOKE], ["حصان", 2500, 1.7, Color.SADDLE_BROWN], ["دب", 6000, 1.9, Color.DIM_GRAY]]
 const HATS = [["كاب", 100, 0, Color.RED], ["طربوش", 200, 1, Color.DARK_RED], ["خوذة", 350, 2, Color.YELLOW], ["برنيطة", 600, 3, Color.BLACK], ["تاج", 5000, 4, Color.GOLD]]
 const FOODS = [["عيش", 5, 15], ["فول", 10, 30], ["طعمية", 15, 45], ["كشري", 25, 80], ["مشويات", 60, 100]]
-const VERSION = 23
+const VERSION = 24
 # حط هنا رابط ملف التحديث: {"version": 12, "link": "رابط الـ APK"}
 const UPDATE_URL = "https://miami-rp.amklgmalz.workers.dev/api/v1/game-update"
 const GANGS = [["مدني", Color.WHITE_SMOKE], ["عصابة البحر", Color.DEEP_SKY_BLUE], ["عصابة النخيل", Color.LIME_GREEN], ["عصابة الغروب", Color.HOT_PINK], ["الشرطة", Color.ROYAL_BLUE], ["الإسعاف", Color.RED]]
@@ -1985,6 +1985,40 @@ func build_city_extras():
 		car.position = at
 		add_child(car)
 		parked_cars.append(car)
+	build_v24_props()
+
+func build_v24_props():
+	var tl_a = load("res://models/props/trafficlight_A.gltf")
+	var tl_b = load("res://models/props/trafficlight_B.gltf")
+	var tl_c = load("res://models/props/trafficlight_C.gltf")
+	var hydrant = load("res://models/props/firehydrant.gltf")
+	var dumpster = load("res://models/props/dumpster.gltf")
+	var trash_a = load("res://models/props/trash_A.gltf")
+	var trash_b = load("res://models/props/trash_B.gltf")
+	var box_a = load("res://models/props/box_A.gltf")
+	var box_b = load("res://models/props/box_B.gltf")
+	var watertower = load("res://models/props/watertower.gltf")
+	for ix in [-40, 0, 40]:
+		for iz in [-40, 0, 40]:
+			_place_prop(tl_a, Vector3(ix + 4.6, 0, iz + 4.6), 180.0, 2.6)
+			_place_prop(tl_b, Vector3(ix - 4.6, 0, iz - 4.6), 0.0, 2.6)
+			if ix == 0 or iz == 0:
+				_place_prop(tl_c, Vector3(ix + 4.6, 0, iz - 4.6), -90.0, 2.6)
+				_place_prop(hydrant, Vector3(ix - 4.9, 0, iz + 7.2), 0.0, 0.85)
+	for spot in [[trash_a, Vector3(-5.2, 0, 14.5)], [trash_b, Vector3(5.2, 0, 14.5)], [trash_a, Vector3(-5.2, 0, -12.5)], [trash_b, Vector3(5.2, 0, -12.5)], [hydrant, Vector3(4.9, 0, 22.0)], [hydrant, Vector3(-4.9, 0, 22.0)], [hydrant, Vector3(25.0, 0, -12.0)]]:
+		_place_prop(spot[0], spot[1], 0.0, 0.9)
+	for spot in [[dumpster, Vector3(-14.2, 0, -14.5), 90.0, 1.85], [dumpster, Vector3(14.2, 0, -14.5), -90.0, 1.85], [dumpster, Vector3(-14.2, 0, 14.5), 90.0, 1.85], [box_a, Vector3(-7.2, 0, 26.2), 90.0, 0.95], [box_b, Vector3(-8.1, 0, 26.2), 90.0, 0.95], [box_a, Vector3(7.2, 0, 26.4), -90.0, 0.95], [box_b, Vector3(54.5, 0, 14.0), -90.0, 0.95]]:
+		_place_prop(spot[0], spot[1], spot[2], spot[3])
+	for roof in [Vector3(-10, 6.2, -28), Vector3(10, 6.2, -14), Vector3(-22, 6.2, -14), Vector3(22, 6.2, -28)]:
+		_place_prop(watertower, roof, 20.0, 2.6)
+
+func _place_prop(scene_res, pos: Vector3, yaw_deg: float, target_size: float):
+	if scene_res == null:
+		return
+	var node = fit_model(scene_res, target_size)
+	node.position = pos
+	node.rotation_degrees = Vector3(0, yaw_deg, 0)
+	add_child(node)
 
 # ---------- الدم والخناق والفصايل ----------
 

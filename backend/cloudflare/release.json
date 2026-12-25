@@ -11,20 +11,20 @@
     "homeBgUrl": null
   },
   "version": {
-    "version": "1.0.7-mylife-v23",
+    "version": "1.0.8-mylife-v24",
     "releaseType": "mandatory",
-    "titleAr": "تحديث إجباري — جرافيك MyLife v23 ثلاثي الأبعاد الحقيقي (KayKit 3D)",
-    "titleEn": "Mandatory Update — MyLife v23 Real KayKit 3D Graphics",
-    "notesAr": "تحديث 3D ضخم: مباني حقيقية ثلاثية الأبعاد (A–H) من KayKit CityBits، عربيات 3D حقيقية (هاتشباك، سيدان، ستيشن، تاكسي، شرطة)، أعمدة نور مقوّسة، أرصفة خرسانية، مقاعد وشجيرات في الحدائق، إضاءة شمس دافئة وضباب أنعم.",
-    "notesEn": "Major 3D upgrade: real KayKit CityBits buildings (A-H), 3D cars (hatchback, sedan, stationwagon, taxi, police), curved streetlights, sidewalks, park benches & bushes, warm sunlight, and softer fog.",
+    "titleAr": "تحديث إجباري — مدينة ميامي الحية v24 (مجسمات 3D + مرور + مشاة + شات)",
+    "titleEn": "Mandatory Update — Living Miami City v24 (3D Props + Traffic + Pedestrians + Chat)",
+    "notesAr": "تحديث v24 الضخم: 10 مجسمات KayKit 3D جديدة (إشارات مرور، حنفيات إطفاء، صناديق قمامة وحاويات، صناديق شحن، أبراج مياه)، سيارات شرطة وتاكسي تسير في الشوارع، مشاة على الأرصفة، نوافير متحركة، قبعات قابلة للتغيير، أسماء فوق اللاعبين، شات حي داخل المدينة، ومطر خفيف اختياري.",
+    "notesEn": "Major v24 upgrade: 10 new KayKit 3D props (traffic lights, hydrants, dumpsters, trash bins, crates, rooftop water towers), moving AI traffic (taxi, police, sedans), walking pedestrians, animated park fountains, selectable hats, floating player name tags, live city chat, and optional light rain.",
     "minAppVersion": "1.0.0"
   },
   "gameUpdate": {
-    "version": 23,
+    "version": 24,
     "link": "",
     "webUrl": "",
     "releaseType": "mandatory",
-    "notes": "تحديث MyLife v23 — مباني وعربيات وأعمدة نور 3D حقيقية + أرصفة وإضاءة شمس دافئة."
+    "notes": "تحديث MyLife v24 — مجسمات مدينة 3D جديدة + سيارات مرور ومشاة + شات حي + قبعات + مطر خفيف."
   },
   "replaceManifestFiles": true,
   "bundledFiles": [
@@ -38,11 +38,11 @@
   "externalLinks": [],
   "news": [
     {
-      "id": "mylife-v23-kaykit-3d",
-      "titleAr": "تركيب تحديث MyLife v23 — جرافيك 3D حقيقي",
-      "titleEn": "MyLife v23 — Real 3D Graphics Integrated",
-      "bodyAr": "تم استيراد أحدث ملفات v23 من GitHub مع 8 مباني KayKit ثلاثية الأبعاد، 5 عربيات 3D، أعمدة نور مقوّسة، مقاعد وشجيرات حدائق، أرصفة خرسانية، وإضاءة شمس دافئة.",
-      "bodyEn": "Imported the latest v23 update from GitHub with 8 KayKit 3D buildings, 5 3D cars, curved streetlights, park benches & bushes, concrete sidewalks, and warm sunlight.",
+      "id": "mylife-v24-living-city",
+      "titleAr": "إطلاق تحديث ميامي v24 — مدينة حية بـ 10 مجسمات 3D جديدة",
+      "titleEn": "Miami v24 Released — Living City with 10 New 3D Props",
+      "bodyAr": "تمت إضافة إشارات المرور، حنفيات الإطفاء، صناديق القمامة، الحاويات، صناديق الشحن، أبراج المياه، سيارات مرور ومشاة متحركين، شات حي عبر السحابة، أسماء فوق اللاعبين، 5 قبعات، ومطر خفيف اختياري.",
+      "bodyEn": "Added traffic lights, fire hydrants, trash bins, dumpsters, crates, rooftop water towers, moving AI traffic & pedestrians, live cloud chat, floating player name tags, 5 selectable hats, and optional light rain.",
       "category": "update",
       "pinned": true
     }

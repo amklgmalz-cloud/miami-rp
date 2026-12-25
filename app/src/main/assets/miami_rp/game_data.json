@@ -1,7 +1,7 @@
 {
   "gameName": "MIAMI RP",
-  "version": "1.0.7-mylife-v23",
-  "godotVersionCode": 23,
+  "version": "1.0.8-mylife-v24",
+  "godotVersionCode": 24,
   "startingCash": 500,
   "startingBank": 0,
   "maxCarryWeightKg": 30.0,
@@ -55,7 +55,8 @@
     { "modelCode": "malaki", "category": "sedan", "nameAr": "ملاكي", "nameEn": "Sedan", "price": 900, "fuelRate": 20 },
     { "modelCode": "jeep", "category": "suv", "nameAr": "جيب", "nameEn": "Jeep SUV", "price": 2000, "fuelRate": 24 },
     { "modelCode": "sport", "category": "sports", "nameAr": "سبور", "nameEn": "Sports Car", "price": 4000, "fuelRate": 29 },
-    { "modelCode": "super", "category": "supercar", "nameAr": "سوبر", "nameEn": "Supercar", "price": 9000, "fuelRate": 36 }
+    { "modelCode": "super", "category": "supercar", "nameAr": "سوبر", "nameEn": "Supercar", "price": 9000, "fuelRate": 36 },
+    { "modelCode": "police", "category": "service", "nameAr": "شرطة", "nameEn": "Police Cruiser", "price": 5500, "fuelRate": 32 }
   ],
   "properties": [
     { "code": "biz_cafe", "type": "cafe", "district": "businesses", "price": 2000, "rent": 60, "x": 51.0, "z": 11.0 },

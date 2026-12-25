@@ -305,7 +305,8 @@ async function ensureSchemaUpgraded(env) {
       'CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, manifest_version TEXT NOT NULL, file_path TEXT, error_detail TEXT, app_version TEXT, created_at TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS gitops_state (id INTEGER PRIMARY KEY CHECK (id = 1), release_id TEXT NOT NULL, applied_at TEXT NOT NULL)',
       "CREATE TABLE IF NOT EXISTS server_host_state (id INTEGER PRIMARY KEY CHECK (id = 1), online INTEGER NOT NULL DEFAULT 1, max_players INTEGER NOT NULL DEFAULT 50, motd TEXT NOT NULL DEFAULT 'مرحبا بك في ميامي ار بي', updated_at TEXT NOT NULL)",
-      'CREATE TABLE IF NOT EXISTS active_players (player_id TEXT PRIMARY KEY, name TEXT NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, z REAL NOT NULL DEFAULT 18, yaw REAL NOT NULL DEFAULT 0, shirt INTEGER NOT NULL DEFAULT 0, car_index INTEGER NOT NULL DEFAULT -1, last_seen INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS active_players (player_id TEXT PRIMARY KEY, name TEXT NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, z REAL NOT NULL DEFAULT 18, yaw REAL NOT NULL DEFAULT 0, shirt INTEGER NOT NULL DEFAULT 0, hat INTEGER NOT NULL DEFAULT 0, car_index INTEGER NOT NULL DEFAULT -1, last_seen INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS server_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)',
     ];
     let allCreated = true;
     for (const sql of ddlStatements) {
@@ -321,6 +322,9 @@ async function ensureSchemaUpgraded(env) {
     } catch (_) {}
     try {
       await env.DB.prepare("ALTER TABLE manifest_files ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'EXTERNAL'").run();
+    } catch (_) {}
+    try {
+      await env.DB.prepare('ALTER TABLE active_players ADD COLUMN hat INTEGER NOT NULL DEFAULT 0').run();
     } catch (_) {}
     try {
       await env.DB.prepare(
@@ -361,7 +365,7 @@ async function getHostSnapshot(env) {
   await env.DB.prepare('DELETE FROM active_players WHERE last_seen < ?').bind(now - PLAYER_TTL_MS).run();
   const state = await env.DB.prepare('SELECT online, max_players, motd, updated_at FROM server_host_state WHERE id = 1').first();
   const playersRes = await env.DB.prepare(
-    'SELECT player_id, name, x, y, z, yaw, shirt, car_index, last_seen FROM active_players ORDER BY last_seen DESC LIMIT 50',
+    'SELECT player_id, name, x, y, z, yaw, shirt, hat, car_index, last_seen FROM active_players ORDER BY last_seen DESC LIMIT 50',
   ).all();
   const list = playersRes.results || [];
   const online = state ? Boolean(state.online) : true;
@@ -385,6 +389,10 @@ function sanitizePlayerName(raw) {
 function sanitizePlayerId(raw) {
   const s = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
   return s;
+}
+
+function sanitizeChatText(raw) {
+  return String(raw || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
 }
 
 async function isAdminConfigured(env) {
@@ -531,7 +539,7 @@ export default {
           gitopsError: lastGitopsError,
           activeReleaseId: GITOPS_RELEASE.releaseId,
           releaseVersion: GITOPS_RELEASE.version.version,
-          gameVersionCode: GITOPS_RELEASE.gameUpdate?.version || 22,
+          gameVersionCode: GITOPS_RELEASE.gameUpdate?.version || 24,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
@@ -615,7 +623,7 @@ export default {
             players: snap.players,
             maxPlayers: snap.maxPlayers,
             motd: snap.motd,
-            gamemode: `MyLife v22 • ${snap.online ? 'ONLINE' : 'OFFLINE'}`,
+            gamemode: `MyLife v24 • ${snap.online ? 'ONLINE' : 'OFFLINE'}`,
             pingMs: 1,
             updatedAt: snap.updatedAt,
           },
@@ -669,11 +677,12 @@ export default {
         const z = Number.isFinite(Number(body.z)) ? Number(body.z) : 18;
         const yaw = Number.isFinite(Number(body.yaw)) ? Number(body.yaw) : 0;
         const shirt = Math.max(0, Math.min(20, Math.trunc(Number(body.shirt || 0))));
+        const hat = Math.max(0, Math.min(10, Math.trunc(Number(body.hat || 0))));
         const carIndex = Math.max(-1, Math.min(10, Math.trunc(Number(body.carIndex ?? -1))));
         const now = Date.now();
         await env.DB.prepare(`
-          INSERT INTO active_players (player_id, name, x, y, z, yaw, shirt, car_index, last_seen)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO active_players (player_id, name, x, y, z, yaw, shirt, hat, car_index, last_seen)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(player_id) DO UPDATE SET
             name = excluded.name,
             x = excluded.x,
@@ -681,9 +690,10 @@ export default {
             z = excluded.z,
             yaw = excluded.yaw,
             shirt = excluded.shirt,
+            hat = excluded.hat,
             car_index = excluded.car_index,
             last_seen = excluded.last_seen
-        `).bind(playerId, name, x, y, z, yaw, shirt, carIndex, now).run();
+        `).bind(playerId, name, x, y, z, yaw, shirt, hat, carIndex, now).run();
 
         const updated = await getHostSnapshot(env);
         const others = updated.list
@@ -696,6 +706,7 @@ export default {
             z: p.z,
             yaw: p.yaw,
             shirt: p.shirt,
+            hat: Number(p.hat || 0),
             carIndex: p.car_index,
           }));
 
@@ -722,6 +733,57 @@ export default {
         }
         const updated = await getHostSnapshot(env);
         return json({ ok: true, players: updated.players, maxPlayers: updated.maxPlayers }, 200, CORS_HEADERS);
+      }
+
+      if (method === 'GET' && path === '/api/v1/server/chat') {
+        if (!hasDb(env)) return json({ ok: true, messages: [] }, 200, CORS_HEADERS);
+        const res = await env.DB.prepare(
+          'SELECT id, player_id, name, text, created_at FROM server_chat ORDER BY id DESC LIMIT 40',
+        ).all();
+        const messages = (res.results || []).reverse().map((m) => ({
+          id: m.id,
+          playerId: m.player_id,
+          name: m.name,
+          text: m.text,
+          createdAt: m.created_at,
+        }));
+        return json({ ok: true, messages }, 200, CORS_HEADERS);
+      }
+
+      if (method === 'POST' && path === '/api/v1/server/chat') {
+        if (!hasDb(env)) {
+          return json({ ok: false, error: 'DB_UNAVAILABLE' }, 503, CORS_HEADERS);
+        }
+        const snap = await getHostSnapshot(env);
+        if (!snap.online) {
+          return json({ ok: false, error: 'HOST_OFFLINE', message: 'الهوست مغلق الآن' }, 403, CORS_HEADERS);
+        }
+        const body = await request.json().catch(() => ({}));
+        const playerId = sanitizePlayerId(body.playerId) || 'guest';
+        const name = sanitizePlayerName(body.name);
+        const text = sanitizeChatText(body.text);
+        if (!text) {
+          return json({ ok: false, error: 'EMPTY_MESSAGE', message: 'اكتب رسالة أولًا' }, 400, CORS_HEADERS);
+        }
+        const createdAt = new Date().toISOString();
+        await env.DB.prepare(
+          'INSERT INTO server_chat (player_id, name, text, created_at) VALUES (?, ?, ?, ?)',
+        ).bind(playerId, name, text, createdAt).run();
+        // Retain latest 40 messages only
+        await env.DB.prepare(
+          'DELETE FROM server_chat WHERE id NOT IN (SELECT id FROM server_chat ORDER BY id DESC LIMIT 40)',
+        ).run();
+        const res = await env.DB.prepare(
+          'SELECT id, player_id, name, text, created_at FROM server_chat ORDER BY id DESC LIMIT 40',
+        ).all();
+        const messages = (res.results || []).reverse().map((m) => ({
+          id: m.id,
+          playerId: m.player_id,
+          name: m.name,
+          text: m.text,
+          createdAt: m.created_at,
+        }));
+        return json({ ok: true, messages }, 200, CORS_HEADERS);
       }
 
       if (method === 'GET' && path === '/api/v1/manifest') {

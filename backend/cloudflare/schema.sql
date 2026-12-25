@@ -102,8 +102,17 @@ CREATE TABLE IF NOT EXISTS active_players (
   z REAL NOT NULL DEFAULT 18,
   yaw REAL NOT NULL DEFAULT 0,
   shirt INTEGER NOT NULL DEFAULT 0,
+  hat INTEGER NOT NULL DEFAULT 0,
   car_index INTEGER NOT NULL DEFAULT -1,
   last_seen INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS server_chat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  player_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 
 INSERT OR IGNORE INTO server_host_state (id, online, max_players, motd, updated_at)

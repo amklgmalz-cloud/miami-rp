@@ -72,7 +72,8 @@ class MyLifeWorldEngineTest {
     fun worldHasDeterministicTowersAndCars() {
         val e1 = MyLifeWorldEngine()
         val e2 = MyLifeWorldEngine()
-        assertEquals(5, e1.parkedCars.size)
+        assertEquals(6, e1.parkedCars.size)
+        assertEquals("police", e1.parkedCars[5].modelKind)
         assertEquals(e1.staticBoxes.size, e2.staticBoxes.size)
         assertTrue("Expected rich city geometry", e1.staticBoxes.size > 200)
     }
@@ -104,5 +105,35 @@ class MyLifeWorldEngineTest {
         assertEquals("hatchback", engine.parkedCars[0].modelKind)
         assertEquals("stationwagon", engine.parkedCars[2].modelKind)
         assertTrue("Expected sports car body tint enabled", engine.parkedCars[3].tintBody)
+    }
+
+    @Test
+    fun v24PropsTrafficPedestriansHatsAndRain() {
+        val engine = MyLifeWorldEngine()
+        assertTrue("Expected v24 street props", engine.v24Props.size >= 40)
+        val kinds = engine.v24Props.map { it.kind }.toSet()
+        assertTrue(kinds.contains("trafficlight_A"))
+        assertTrue(kinds.contains("firehydrant"))
+        assertTrue(kinds.contains("dumpster"))
+        assertTrue(kinds.contains("trash_A"))
+        assertTrue(kinds.contains("box_A"))
+        assertTrue(kinds.contains("watertower"))
+
+        // AI traffic & pedestrians advance on step()
+        val carStart = engine.trafficCars[0].pos
+        val pedStart = engine.pedestrians[0].pos
+        repeat(10) { engine.step(0.05f, 0f, 0f) }
+        assertTrue("Expected AI traffic car to move", abs(engine.trafficCars[0].pos - carStart) > 1f)
+        assertTrue("Expected pedestrian to walk", abs(engine.pedestrians[0].pos - pedStart) > 0.2f)
+
+        // Hat cycling wraps around cleanly
+        val hatCount = MyLifeWorldEngine.HAT_NAMES_AR.size
+        repeat(hatCount) { engine.cycleHat() }
+        assertEquals(0, engine.hatIndex)
+
+        // Rain toggle flips cleanly
+        assertFalse(engine.rainEnabled)
+        engine.toggleRain()
+        assertTrue(engine.rainEnabled)
     }
 }

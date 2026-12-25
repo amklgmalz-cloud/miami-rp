@@ -11,22 +11,22 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Hardware-accelerated OpenGL ES 2.0 3D renderer for MyLife-v23 (Miami RP).
  *
- * Combines:
- * 1. A single-draw-call batched static city (roads, sidewalks, olive grass, landmarks, towers)
- * 2. Real KayKit CityBits textured glTF 2.0 3D models (`models/buildings/`, `models/cars/`,
- *    `models/props/`) sharing the bundled `citybits_texture.png` atlas
- * 3. Warm golden sunlight, softer sky-blue distance fog, articulated player/remote characters,
- *    rotating 12-gondola Ferris wheel, and kickable soccer ball.
+ * Uses smooth procedural sphere/cylinder/disc meshes for the rounded character,
+ * tapered palm trees with curved fronds, round soccer ball, and oval shadows —
+ * paired with real KayKit CityBits textured glTF 2.0 3D models (`buildings/`,
+ * `cars/`, `props/`) and bright sunny Miami daylight lighting matching Godot v23.
  */
 class MyLife3DRenderer(
     val engine: MyLifeWorldEngine,
     private val assets: AssetManager? = null,
+    private val onNameTags: ((List<ProjectedNameTag>) -> Unit)? = null,
     private val onHudSnapshot: (HudSnapshot) -> Unit,
 ) : GLSurfaceView.Renderer {
 
@@ -39,6 +39,12 @@ class MyLife3DRenderer(
 
     private var dynProgram = 0
     private var unitCubeVbo = 0
+    private var sphereVbo = 0
+    private var sphereVertexCount = 0
+    private var cylinderVbo = 0
+    private var cylinderVertexCount = 0
+    private var taperedTrunkVbo = 0
+    private var taperedTrunkVertexCount = 0
 
     // Textured KayKit glTF shader & atlas
     private var texProgram = 0
@@ -52,7 +58,7 @@ class MyLife3DRenderer(
     private var sVpHandle = 0
     private var sCamPosHandle = 0
 
-    // Shader handles (dynamic single-color boxes)
+    // Shader handles (dynamic single-color meshes)
     private var dPosHandle = 0
     private var dNormHandle = 0
     private var dVpHandle = 0
@@ -70,16 +76,22 @@ class MyLife3DRenderer(
     private var tCamPosHandle = 0
     private var tTexHandle = 0
 
-    // Reusable matrices (zero GC per frame)
+    // Reusable matrices
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
     private val partMatrix = FloatArray(16)
     private val tmpMatrix = FloatArray(16)
+    private val pivotMatrix = FloatArray(16)
+    private val combinedMatrix = FloatArray(16)
 
     private var lastFrameNanos = 0L
     private var lastHudNanos = 0L
+    private var viewportWidth = 1
+    private var viewportHeight = 1
+    private val projVecIn = FloatArray(4)
+    private val projVecOut = FloatArray(4)
 
     private data class UploadedGltfMesh(
         val vbo: Int,
@@ -91,7 +103,7 @@ class MyLife3DRenderer(
     )
 
     override fun onSurfaceCreated(unused: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.51f, 0.78f, 0.96f, 1.0f) // Bright Miami sky blue (v23)
+        GLES20.glClearColor(0.62f, 0.85f, 0.99f, 1.0f) // Bright airy Miami sky blue
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
@@ -122,7 +134,19 @@ class MyLife3DRenderer(
         tTexHandle = GLES20.glGetUniformLocation(texProgram, "uTex")
 
         uploadStaticCityVbo()
-        uploadUnitCubeVbo()
+        unitCubeVbo = uploadFloatArrayVbo(UNIT_CUBE)
+        val sphere = buildUvSphere(latSegs = 10, lonSegs = 14)
+        sphereVertexCount = sphere.size / 6
+        sphereVbo = uploadFloatArrayVbo(sphere)
+
+        val cyl = buildCylinder(segs = 12, topScale = 1.0f)
+        cylinderVertexCount = cyl.size / 6
+        cylinderVbo = uploadFloatArrayVbo(cyl)
+
+        val trunk = buildCylinder(segs = 10, topScale = 0.6f)
+        taperedTrunkVertexCount = trunk.size / 6
+        taperedTrunkVbo = uploadFloatArrayVbo(trunk)
+
         loadKayKitAssets()
         lastFrameNanos = System.nanoTime()
         lastHudNanos = 0L
@@ -134,7 +158,6 @@ class MyLife3DRenderer(
         cityAtlasTexId = uploadTextureFromAssets(am, "miami_rp/models/citybits_texture.png")
         if (cityAtlasTexId == 0) return
 
-        // 8 KayKit Buildings (scale 6.5 matching main.gd v23)
         for (letter in arrayOf("A", "B", "C", "D", "E", "F", "G", "H")) {
             val key = "building_$letter"
             val data = GltfMeshLoader.loadFittedMesh(
@@ -142,11 +165,9 @@ class MyLife3DRenderer(
                 "miami_rp/models/buildings/$key.gltf",
                 targetSize = 6.5f,
             ) ?: continue
-            val vbo = uploadFloatArrayVbo(data.vertices)
-            gltfMeshes[key] = UploadedGltfMesh(vbo = vbo, vertexCount = data.vertexCount)
+            gltfMeshes[key] = UploadedGltfMesh(uploadFloatArrayVbo(data.vertices), data.vertexCount)
         }
 
-        // 5 KayKit Cars (rotated 180° around Y so headlights face forward = -Z)
         for (kind in arrayOf("hatchback", "sedan", "stationwagon", "taxi", "police")) {
             val data = GltfMeshLoader.loadFittedMesh(
                 am,
@@ -168,22 +189,33 @@ class MyLife3DRenderer(
             )
         }
 
-        // Street props (streetlight, bench, bush)
         val props = listOf(
             Triple("streetlight", "miami_rp/models/props/streetlight.gltf", 1.3f),
             Triple("bench", "miami_rp/models/props/bench.gltf", 2.0f),
             Triple("bush", "miami_rp/models/props/bush.gltf", 1.2f),
+            Triple("trafficlight_A", "miami_rp/models/props/trafficlight_A.gltf", 2.6f),
+            Triple("trafficlight_B", "miami_rp/models/props/trafficlight_B.gltf", 2.6f),
+            Triple("trafficlight_C", "miami_rp/models/props/trafficlight_C.gltf", 2.6f),
+            Triple("firehydrant", "miami_rp/models/props/firehydrant.gltf", 0.85f),
+            Triple("dumpster", "miami_rp/models/props/dumpster.gltf", 1.85f),
+            Triple("trash_A", "miami_rp/models/props/trash_A.gltf", 0.9f),
+            Triple("trash_B", "miami_rp/models/props/trash_B.gltf", 0.9f),
+            Triple("box_A", "miami_rp/models/props/box_A.gltf", 0.95f),
+            Triple("box_B", "miami_rp/models/props/box_B.gltf", 0.95f),
+            Triple("watertower", "miami_rp/models/props/watertower.gltf", 2.6f),
         )
         for ((key, path, size) in props) {
             val data = GltfMeshLoader.loadFittedMesh(am, path, targetSize = size) ?: continue
-            gltfMeshes[key] = UploadedGltfMesh(vbo = uploadFloatArrayVbo(data.vertices), vertexCount = data.vertexCount)
+            gltfMeshes[key] = UploadedGltfMesh(uploadFloatArrayVbo(data.vertices), data.vertexCount)
         }
     }
 
     override fun onSurfaceChanged(unused: GL10?, width: Int, height: Int) {
-        GLES20.glViewport(0, 0, width, height)
-        val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 58f, aspect, 0.35f, 360f)
+        viewportWidth = width.coerceAtLeast(1)
+        viewportHeight = height.coerceAtLeast(1)
+        GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+        val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
+        Matrix.perspectiveM(projMatrix, 0, 58f, aspect, 0.35f, 380f)
     }
 
     override fun onDrawFrame(unused: GL10?) {
@@ -218,7 +250,7 @@ class MyLife3DRenderer(
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // 1. Batched static Miami city (roads, sidewalks, olive grass, landmarks, pastel towers)
+        // 1. Batched static city (grass, slate roads, bright concrete sidewalks, glass-banded towers)
         GLES20.glUseProgram(staticProgram)
         GLES20.glUniformMatrix4fv(sVpHandle, 1, false, vpMatrix, 0)
         GLES20.glUniform3f(sCamPosHandle, camX, camY, camZ)
@@ -235,7 +267,7 @@ class MyLife3DRenderer(
         GLES20.glDisableVertexAttribArray(sNormHandle)
         GLES20.glDisableVertexAttribArray(sColHandle)
 
-        // 2. Textured KayKit CityBits 3D models (13 buildings, 5 cars, streetlights, benches, bushes)
+        // 2. Real textured KayKit CityBits 3D models
         val hasAtlas = cityAtlasTexId != 0 && gltfMeshes.isNotEmpty()
         if (hasAtlas) {
             GLES20.glUseProgram(texProgram)
@@ -248,18 +280,15 @@ class MyLife3DRenderer(
             GLES20.glEnableVertexAttribArray(tNormHandle)
             GLES20.glEnableVertexAttribArray(tUvHandle)
 
-            // 13 central buildings
             for (b in engine.v23Buildings) {
                 val mesh = gltfMeshes[b.kind] ?: continue
                 drawTexturedMesh(mesh.vbo, mesh.vertexCount, b.x, 0f, b.z, b.yawDeg, 1f, 1f, 1f)
             }
-            // Curved streetlights
             gltfMeshes["streetlight"]?.let { lamp ->
                 for (p in engine.streetLights) {
                     drawTexturedMesh(lamp.vbo, lamp.vertexCount, p.x, 0f, p.z, p.yawDeg, 1f, 1f, 1f)
                 }
             }
-            // Park benches & bushes
             gltfMeshes["bench"]?.let { bench ->
                 for (p in engine.parkBenches) {
                     drawTexturedMesh(bench.vbo, bench.vertexCount, p.x, 0f, p.z, p.yawDeg, 1f, 1f, 1f)
@@ -270,7 +299,12 @@ class MyLife3DRenderer(
                     drawTexturedMesh(bush.vbo, bush.vertexCount, p.x, 0f, p.z, p.yawDeg, 1f, 1f, 1f)
                 }
             }
-            // 5 driveable KayKit cars (body-only tint when tintBody == true)
+            // MyLife-v24 real KayKit props: traffic lights, hydrants, dumpsters, trash bins, crates, rooftop water towers
+            for (p in engine.v24Props) {
+                val mesh = gltfMeshes[p.kind] ?: continue
+                drawTexturedMesh(mesh.vbo, mesh.vertexCount, p.x, p.y, p.z, p.yawDeg, 1f, 1f, 1f)
+            }
+            // Parked / drivable KayKit cars
             for (car in engine.parkedCars) {
                 val mesh = gltfMeshes["car_${car.modelKind}"] ?: continue
                 val yawDeg = Math.toDegrees(car.yaw.toDouble()).toFloat()
@@ -284,50 +318,81 @@ class MyLife3DRenderer(
                     drawTexturedMesh(mesh.vbo, mesh.vertexCount, car.x, 0f, car.z, yawDeg, 1f, 1f, 1f)
                 }
             }
+            // Moving AI traffic cars along avenues
+            for (tc in engine.trafficCars) {
+                val mesh = gltfMeshes["car_${tc.modelKind}"] ?: continue
+                val yawDeg = Math.toDegrees(tc.yawRad.toDouble()).toFloat()
+                if (tc.tintBody && mesh.wheelVbo != 0) {
+                    val r = ((tc.colorRgb shr 16) and 0xFF) / 255f
+                    val g = ((tc.colorRgb shr 8) and 0xFF) / 255f
+                    val bl = (tc.colorRgb and 0xFF) / 255f
+                    drawTexturedMesh(mesh.bodyVbo, mesh.bodyVertexCount, tc.x, 0f, tc.z, yawDeg, r, g, bl)
+                    drawTexturedMesh(mesh.wheelVbo, mesh.wheelVertexCount, tc.x, 0f, tc.z, yawDeg, 1f, 1f, 1f)
+                } else {
+                    drawTexturedMesh(mesh.vbo, mesh.vertexCount, tc.x, 0f, tc.z, yawDeg, 1f, 1f, 1f)
+                }
+            }
 
             GLES20.glDisableVertexAttribArray(tPosHandle)
             GLES20.glDisableVertexAttribArray(tNormHandle)
             GLES20.glDisableVertexAttribArray(tUvHandle)
         }
 
-        // 3. Dynamic articulated 3D entities (fallback boxes + Ferris wheel + soccer ball + characters)
+        // 3. Smooth procedural 3D entities (palms, rounded characters, hats, fountains, shadows, Ferris wheel, ball)
         GLES20.glUseProgram(dynProgram)
         GLES20.glUniformMatrix4fv(dVpHandle, 1, false, vpMatrix, 0)
         GLES20.glUniform3f(dCamPosHandle, camX, camY, camZ)
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, unitCubeVbo)
-        val dStride = 6 * 4
         GLES20.glEnableVertexAttribArray(dPosHandle)
-        GLES20.glVertexAttribPointer(dPosHandle, 3, GLES20.GL_FLOAT, false, dStride, 0)
         GLES20.glEnableVertexAttribArray(dNormHandle)
-        GLES20.glVertexAttribPointer(dNormHandle, 3, GLES20.GL_FLOAT, false, dStride, 3 * 4)
+
+        // Smooth tapered palm trees + 7 curved forest-green fronds
+        drawSmoothPalms()
+
+        // Smooth rounded contact shadows for parked & moving AI cars
+        bindMeshVbo(cylinderVbo)
+        for (car in engine.parkedCars) {
+            val yawDeg = Math.toDegrees(car.yaw.toDouble()).toFloat()
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, car.x, 0.045f, car.z)
+            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            drawBoundMesh(modelMatrix, 0f, 0f, 0f, 2.05f, 0.02f, 3.85f, 0x1F2429, cylinderVertexCount)
+        }
+        for (tc in engine.trafficCars) {
+            val yawDeg = Math.toDegrees(tc.yawRad.toDouble()).toFloat()
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, tc.x, 0.045f, tc.z)
+            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            drawBoundMesh(modelMatrix, 0f, 0f, 0f, 2.05f, 0.02f, 3.85f, 0x1F2429, cylinderVertexCount)
+        }
 
         if (!hasAtlas) {
+            bindMeshVbo(unitCubeVbo)
             for (b in engine.v23Buildings) {
                 Matrix.setIdentityM(modelMatrix, 0)
                 Matrix.translateM(modelMatrix, 0, b.x, 0f, b.z)
-                drawBox(modelMatrix, 0f, 3.0f, 0f, 6.0f, 6.0f, 6.0f, 0xD2B48C)
-            }
-            for (car in engine.parkedCars) {
-                drawCarFallback(car)
-            }
-        } else {
-            // Subtle contact shadow pad beneath KayKit cars
-            for (car in engine.parkedCars) {
-                val yawDeg = Math.toDegrees(car.yaw.toDouble()).toFloat()
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, car.x, 0.055f, car.z)
-                Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-                drawBox(modelMatrix, 0f, 0f, 0f, 2.15f, 0.02f, 4.1f, 0x1A241E)
+                drawBoundMesh(modelMatrix, 0f, 3.0f, 0f, 6.0f, 6.0f, 6.0f, 0xD2B48C, 36)
             }
         }
+
+        drawParkFountains()
         drawFerrisWheel()
         drawSoccerBall()
+
+        // Walking pedestrians strolling along sidewalks
+        for (ped in engine.pedestrians) {
+            val swing = sin(ped.walkPhase) * 26f
+            drawSmoothCharacter(ped.x, 0f, ped.z, ped.yawRad, ped.shirtIndex, ped.hatIndex, swinging = swing, kickDeg = 0f, punchDeg = 0f)
+        }
+
         val remotes = engine.remotePlayers
         for (rp in remotes) {
-            drawCharacterAt(rp.x, rp.y, rp.z, rp.yaw, rp.shirtIndex, swinging = 0f)
+            drawSmoothCharacter(rp.x, rp.y, rp.z, rp.yaw, rp.shirtIndex, rp.hatIndex, swinging = 0f, kickDeg = 0f, punchDeg = 0f)
         }
         if (!riding) {
-            drawPlayer()
+            val swing = if (engine.isMoving && engine.onFloor) sin(engine.walkPhase) * 34f else 0f
+            val kickDeg = if (engine.kickTimer > 0f) sin((engine.kickTimer / 0.36f) * PI).toFloat() * 72f else 0f
+            val punchDeg = if (engine.punchTimer > 0f) sin((engine.punchTimer / 0.30f) * PI).toFloat() * 88f else 0f
+            drawSmoothCharacter(engine.playerX, engine.playerY, engine.playerZ, engine.playerYaw, engine.shirtIndex, engine.hatIndex, swing, kickDeg, punchDeg)
         }
 
         GLES20.glDisableVertexAttribArray(dPosHandle)
@@ -336,8 +401,265 @@ class MyLife3DRenderer(
 
         if (now - lastHudNanos > 66_000_000L) {
             lastHudNanos = now
+            if (onNameTags != null) {
+                onNameTags.invoke(projectRemotePlayerTags(remotes))
+            }
             onHudSnapshot(engine.snapshot())
         }
+    }
+
+    private fun projectRemotePlayerTags(remotes: List<RemotePlayerRenderState>): List<ProjectedNameTag> {
+        if (remotes.isEmpty()) return emptyList()
+        val out = ArrayList<ProjectedNameTag>(remotes.size)
+        for (rp in remotes) {
+            projVecIn[0] = rp.x
+            projVecIn[1] = rp.y + 2.55f
+            projVecIn[2] = rp.z
+            projVecIn[3] = 1f
+            Matrix.multiplyMV(projVecOut, 0, vpMatrix, 0, projVecIn, 0)
+            val w = projVecOut[3]
+            if (w <= 0.1f) continue
+            val ndcX = projVecOut[0] / w
+            val ndcY = projVecOut[1] / w
+            if (ndcX !in -1.05f..1.05f || ndcY !in -1.05f..1.05f) continue
+            val sx = (ndcX * 0.5f + 0.5f) * viewportWidth
+            val sy = (1f - (ndcY * 0.5f + 0.5f)) * viewportHeight
+            out.add(ProjectedNameTag(rp.playerId, rp.name, sx, sy))
+        }
+        return out
+    }
+
+    private fun drawParkFountains() {
+        if (engine.fountainCenters.isEmpty()) return
+        bindMeshVbo(sphereVbo)
+        val p = engine.fountainPhase
+        for ((fx, fz) in engine.fountainCenters) {
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, fx, 0.3f, fz)
+            for (i in 0 until 6) {
+                val angle = (i * (2.0 * PI / 6.0) + p * 0.35).toFloat()
+                val t = ((p * 0.45f + i * 0.16f) % 1.0f)
+                val r = t * 2.4f
+                val h = sin(t * PI).toFloat() * 1.45f
+                drawBoundMesh(modelMatrix, cos(angle) * r, h, sin(angle) * r, 0.28f, 0.28f, 0.28f, 0xE0F2FE, sphereVertexCount)
+            }
+        }
+    }
+
+    private fun drawSmoothPalms() {
+        // Tapered trunks
+        bindMeshVbo(taperedTrunkVbo)
+        for ((px, pz) in engine.palmPositions) {
+            drawPalmTrunk(px, pz)
+        }
+        drawPalmTrunk(5f, 87f)
+        drawPalmTrunk(35f, 87f)
+
+        // 7 curved soft fronds per palm (matching build_palm() in main.gd v23!)
+        bindMeshVbo(sphereVbo)
+        for ((px, pz) in engine.palmPositions) {
+            drawPalmFronds(px, pz)
+        }
+        drawPalmFronds(5f, 87f)
+        drawPalmFronds(35f, 87f)
+    }
+
+    private fun drawPalmTrunk(px: Float, pz: Float) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, px, 2.0f, pz)
+        drawBoundMesh(modelMatrix, 0f, 0f, 0f, 0.34f, 4.0f, 0.34f, 0xCD853F, taperedTrunkVertexCount)
+    }
+
+    private fun drawPalmFronds(px: Float, pz: Float) {
+        for (i in 0 until 7) {
+            val yawDeg = i * (360f / 7f)
+            val rad = Math.toRadians(yawDeg.toDouble())
+            val fx = sin(rad).toFloat() * 0.98f
+            val fz = cos(rad).toFloat() * 0.98f
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, px + fx, 3.82f, pz + fz)
+            Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.rotateM(modelMatrix, 0, 26f, 1f, 0f, 0f)
+            drawBoundMesh(modelMatrix, 0f, 0f, 0f, 0.38f, 0.09f, 2.1f, 0x228B22, sphereVertexCount)
+        }
+    }
+
+    private fun drawSmoothCharacter(
+        px: Float,
+        py: Float,
+        pz: Float,
+        yawRad: Float,
+        shirtIdx: Int,
+        hatIdx: Int,
+        swinging: Float,
+        kickDeg: Float,
+        punchDeg: Float,
+    ) {
+        val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
+        val shirtColor = MyLifeWorldEngine.SHIRT_COLORS[kotlin.math.abs(shirtIdx) % MyLifeWorldEngine.SHIRT_COLORS.size]
+        val skinColor = 0xE6C296
+        val pantsColor = 0x1D2D44
+        val shoeColor = 0x181A1F
+        val hairColor = 0x24140A
+
+        // Soft round contact shadow (no square black pad!)
+        bindMeshVbo(cylinderVbo)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, px, 0.048f, pz)
+        val shadowScale = (1f - py * 0.14f).coerceIn(0.45f, 1f)
+        drawBoundMesh(modelMatrix, 0f, 0f, 0f, 0.85f * shadowScale, 0.018f, 0.85f * shadowScale, 0x1E2528, cylinderVertexCount)
+
+        // Character root transform (forward = -Z)
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, px, py, pz)
+        Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+
+        // Rounded cylindrical legs + shoes
+        drawSmoothLimb(-0.16f, 0.84f, 0.25f, 0.68f, pantsColor, shoeColor, swinging)
+        drawSmoothLimb(0.16f, 0.84f, 0.25f, 0.68f, pantsColor, shoeColor, -swinging - kickDeg)
+
+        // Rounded torso capsule (flattened slightly front-to-back like Godot v23!)
+        bindMeshVbo(sphereVbo)
+        drawBoundMesh(modelMatrix, 0f, 1.24f, 0f, 0.66f, 0.90f, 0.44f, shirtColor, sphereVertexCount)
+
+        // Rounded arms + hands
+        drawSmoothLimb(-0.42f, 1.54f, 0.20f, 0.60f, shirtColor, skinColor, -swinging)
+        drawSmoothLimb(0.42f, 1.54f, 0.20f, 0.60f, shirtColor, skinColor, swinging + punchDeg)
+
+        // Round head + curved hair cap + eyes facing -Z
+        bindMeshVbo(sphereVbo)
+        drawBoundMesh(modelMatrix, 0f, 1.88f, 0f, 0.46f, 0.46f, 0.46f, skinColor, sphereVertexCount)
+        drawBoundMesh(modelMatrix, 0f, 1.98f, 0.04f, 0.49f, 0.36f, 0.49f, hairColor, sphereVertexCount)
+        drawBoundMesh(modelMatrix, -0.09f, 1.90f, -0.21f, 0.06f, 0.06f, 0.05f, 0x111111, sphereVertexCount)
+        drawBoundMesh(modelMatrix, 0.09f, 1.90f, -0.21f, 0.06f, 0.06f, 0.05f, 0x111111, sphereVertexCount)
+
+        // Selectable character hat / accessory
+        drawHat(hatIdx)
+    }
+
+    private fun drawHat(hatIdx: Int) {
+        when (kotlin.math.abs(hatIdx) % MyLifeWorldEngine.HAT_NAMES_AR.size) {
+            1 -> { // Baseball Cap (red + visor facing -Z)
+                bindMeshVbo(sphereVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.09f, 0.01f, 0.50f, 0.24f, 0.50f, 0xE53935, sphereVertexCount)
+                bindMeshVbo(cylinderVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.03f, -0.24f, 0.40f, 0.045f, 0.26f, 0xB91C1C, cylinderVertexCount)
+            }
+            2 -> { // Fez / Tarboosh (crimson cylinder + gold tassel)
+                bindMeshVbo(cylinderVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.20f, 0f, 0.34f, 0.24f, 0.34f, 0xB91C1C, cylinderVertexCount)
+                bindMeshVbo(sphereVbo)
+                drawBoundMesh(modelMatrix, 0.14f, 2.29f, 0.02f, 0.08f, 0.12f, 0.08f, 0xFFD700, sphereVertexCount)
+            }
+            3 -> { // Safety / Racing Helmet (sky blue dome + white stripe)
+                bindMeshVbo(sphereVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.00f, 0.01f, 0.56f, 0.42f, 0.56f, 0x0EA5E9, sphereVertexCount)
+                drawBoundMesh(modelMatrix, 0f, 2.13f, -0.02f, 0.12f, 0.20f, 0.52f, 0xF8FAFC, sphereVertexCount)
+            }
+            4 -> { // Classic Top Hat
+                bindMeshVbo(cylinderVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.08f, 0f, 0.62f, 0.05f, 0.62f, 0x1E293B, cylinderVertexCount)
+                drawBoundMesh(modelMatrix, 0f, 2.24f, 0f, 0.38f, 0.32f, 0.38f, 0x0F172A, cylinderVertexCount)
+                drawBoundMesh(modelMatrix, 0f, 2.13f, 0f, 0.40f, 0.06f, 0.40f, 0xF59E0B, cylinderVertexCount)
+            }
+            5 -> { // Gold Crown
+                bindMeshVbo(cylinderVbo)
+                drawBoundMesh(modelMatrix, 0f, 2.15f, 0f, 0.42f, 0.18f, 0.42f, 0xFACC15, cylinderVertexCount)
+                bindMeshVbo(sphereVbo)
+                for (i in 0 until 5) {
+                    val a = i * (2.0 * PI / 5.0)
+                    drawBoundMesh(
+                        modelMatrix,
+                        (cos(a) * 0.17).toFloat(),
+                        2.27f,
+                        (sin(a) * 0.17).toFloat(),
+                        0.09f,
+                        0.12f,
+                        0.09f,
+                        if (i % 2 == 0) 0xFDE047 else 0xEF4444,
+                        sphereVertexCount,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun drawSmoothLimb(
+        px: Float,
+        py: Float,
+        diameter: Float,
+        length: Float,
+        mainColor: Int,
+        tipColor: Int,
+        angleDeg: Float,
+    ) {
+        Matrix.setIdentityM(pivotMatrix, 0)
+        Matrix.translateM(pivotMatrix, 0, px, py, 0f)
+        Matrix.rotateM(pivotMatrix, 0, angleDeg, 1f, 0f, 0f)
+        Matrix.multiplyMM(combinedMatrix, 0, modelMatrix, 0, pivotMatrix, 0)
+
+        bindMeshVbo(cylinderVbo)
+        drawBoundMesh(combinedMatrix, 0f, -length * 0.5f, 0f, diameter, length, diameter, mainColor, cylinderVertexCount)
+        bindMeshVbo(sphereVbo)
+        drawBoundMesh(combinedMatrix, 0f, -length - 0.04f, -0.03f, diameter * 1.06f, 0.16f, diameter * 1.32f, tipColor, sphereVertexCount)
+    }
+
+    private fun drawFerrisWheel() {
+        val paints = intArrayOf(0xE53935, 0xFFD700, 0x00BFFF, 0xFF69B4)
+        val rotDeg = Math.toDegrees(engine.ferrisAngle.toDouble()).toFloat()
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, -100f, 12f, 20f)
+        Matrix.rotateM(modelMatrix, 0, rotDeg, 0f, 0f, 1f)
+        bindMeshVbo(cylinderVbo)
+        drawBoundMesh(modelMatrix, 0f, 0f, 0f, 1.7f, 1.7f, 3.2f, 0xFFFFFF, cylinderVertexCount)
+        bindMeshVbo(sphereVbo)
+        val spokes = 12
+        for (i in 0 until spokes) {
+            val angle = (i * 2.0 * Math.PI / spokes).toFloat()
+            val gx = cos(angle) * 9.5f
+            val gy = sin(angle) * 9.5f
+            drawBoundMesh(modelMatrix, gx * 0.5f, gy * 0.5f, 0f, 0.32f, 0.32f, 0.32f, 0xFFFFFF, sphereVertexCount)
+            drawBoundMesh(modelMatrix, gx, gy, 0f, 1.75f, 1.55f, 1.75f, paints[i % paints.size], sphereVertexCount)
+        }
+    }
+
+    private fun drawSoccerBall() {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, engine.ballX, 0.45f, engine.ballZ)
+        bindMeshVbo(cylinderVbo)
+        drawBoundMesh(modelMatrix, 0f, -0.40f, 0f, 0.85f, 0.02f, 0.85f, 0x16532D, cylinderVertexCount)
+        bindMeshVbo(sphereVbo)
+        drawBoundMesh(modelMatrix, 0f, 0f, 0f, 0.84f, 0.84f, 0.84f, 0xF8FAFC, sphereVertexCount)
+    }
+
+    private fun bindMeshVbo(vbo: Int) {
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vbo)
+        val dStride = 6 * 4
+        GLES20.glVertexAttribPointer(dPosHandle, 3, GLES20.GL_FLOAT, false, dStride, 0)
+        GLES20.glVertexAttribPointer(dNormHandle, 3, GLES20.GL_FLOAT, false, dStride, 3 * 4)
+    }
+
+    private fun drawBoundMesh(
+        parent: FloatArray,
+        lx: Float,
+        ly: Float,
+        lz: Float,
+        sx: Float,
+        sy: Float,
+        sz: Float,
+        colorRgb: Int,
+        vertexCount: Int,
+    ) {
+        Matrix.setIdentityM(partMatrix, 0)
+        Matrix.translateM(partMatrix, 0, lx, ly, lz)
+        Matrix.scaleM(partMatrix, 0, sx, sy, sz)
+        Matrix.multiplyMM(tmpMatrix, 0, parent, 0, partMatrix, 0)
+        GLES20.glUniformMatrix4fv(dModelHandle, 1, false, tmpMatrix, 0)
+        val r = ((colorRgb shr 16) and 0xFF) / 255f
+        val g = ((colorRgb shr 8) and 0xFF) / 255f
+        val b = (colorRgb and 0xFF) / 255f
+        GLES20.glUniform3f(dColorHandle, r, g, b)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }
 
     private fun drawTexturedMesh(
@@ -367,132 +689,6 @@ class MyLife3DRenderer(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
     }
 
-    private fun drawBox(
-        parent: FloatArray,
-        lx: Float,
-        ly: Float,
-        lz: Float,
-        sx: Float,
-        sy: Float,
-        sz: Float,
-        colorRgb: Int,
-        rotXDeg: Float = 0f,
-    ) {
-        Matrix.setIdentityM(partMatrix, 0)
-        Matrix.translateM(partMatrix, 0, lx, ly, lz)
-        if (rotXDeg != 0f) {
-            Matrix.rotateM(partMatrix, 0, rotXDeg, 1f, 0f, 0f)
-        }
-        Matrix.scaleM(partMatrix, 0, sx, sy, sz)
-        Matrix.multiplyMM(tmpMatrix, 0, parent, 0, partMatrix, 0)
-        GLES20.glUniformMatrix4fv(dModelHandle, 1, false, tmpMatrix, 0)
-        val r = ((colorRgb shr 16) and 0xFF) / 255f
-        val g = ((colorRgb shr 8) and 0xFF) / 255f
-        val b = (colorRgb and 0xFF) / 255f
-        GLES20.glUniform3f(dColorHandle, r, g, b)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 36)
-    }
-
-    private fun drawPlayer() {
-        val swing = if (engine.isMoving && engine.onFloor) sin(engine.walkPhase) * 34f else 0f
-        drawCharacterAt(engine.playerX, engine.playerY, engine.playerZ, engine.playerYaw, engine.shirtIndex, swing)
-    }
-
-    private fun drawCharacterAt(
-        px: Float,
-        py: Float,
-        pz: Float,
-        yawRad: Float,
-        shirtIdx: Int,
-        swinging: Float,
-    ) {
-        val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
-        val shirtColor = MyLifeWorldEngine.SHIRT_COLORS[kotlin.math.abs(shirtIdx) % MyLifeWorldEngine.SHIRT_COLORS.size]
-        val skinColor = 0xDEB887
-        val pantsColor = 0x1E3A5F
-        val shoeColor = 0x14171D
-        val hairColor = 0x24140A
-
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, px, 0.055f, pz)
-        val shadowScale = (1f - py * 0.14f).coerceIn(0.4f, 1f)
-        drawBox(modelMatrix, 0f, 0f, 0f, 0.9f * shadowScale, 0.02f, 0.9f * shadowScale, 0x1A2A1E)
-
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, px, py, pz)
-        Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-
-        drawSwingingLimb(-0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, swinging)
-        drawSwingingLimb(0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, -swinging)
-        drawBox(modelMatrix, 0f, 1.24f, 0f, 0.68f, 0.76f, 0.36f, shirtColor)
-        drawSwingingLimb(-0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, -swinging)
-        drawSwingingLimb(0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, swinging)
-        drawBox(modelMatrix, 0f, 1.88f, 0f, 0.48f, 0.48f, 0.46f, skinColor)
-        drawBox(modelMatrix, 0f, 2.08f, 0.03f, 0.51f, 0.18f, 0.5f, hairColor)
-        drawBox(modelMatrix, -0.11f, 1.91f, -0.24f, 0.07f, 0.07f, 0.04f, 0x111111)
-        drawBox(modelMatrix, 0.11f, 1.91f, -0.24f, 0.07f, 0.07f, 0.04f, 0x111111)
-    }
-
-    private fun drawSwingingLimb(
-        px: Float,
-        py: Float,
-        sx: Float,
-        sy: Float,
-        sz: Float,
-        mainColor: Int,
-        tipColor: Int,
-        angleDeg: Float,
-    ) {
-        val pivot = FloatArray(16)
-        Matrix.setIdentityM(pivot, 0)
-        Matrix.translateM(pivot, 0, px, py, 0f)
-        Matrix.rotateM(pivot, 0, angleDeg, 1f, 0f, 0f)
-        val combined = FloatArray(16)
-        Matrix.multiplyMM(combined, 0, modelMatrix, 0, pivot, 0)
-        drawBox(combined, 0f, -sy * 0.5f, 0f, sx, sy, sz, mainColor)
-        drawBox(combined, 0f, -sy - 0.05f, -0.04f, sx * 1.08f, 0.13f, sz * 1.25f, tipColor)
-    }
-
-    private fun drawCarFallback(car: ParkedCarState) {
-        val yawDeg = Math.toDegrees(car.yaw.toDouble()).toFloat()
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, car.x, 0f, car.z)
-        Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
-        drawBox(modelMatrix, 0f, 0.055f, 0f, 2.3f, 0.02f, 4.4f, 0x11251A)
-        drawBox(modelMatrix, 0f, 0.72f, 0f, 1.92f, 0.66f, 3.85f, car.colorRgb)
-        drawBox(modelMatrix, 0f, 1.28f, 0.22f, 1.56f, 0.54f, 1.85f, 0x9AD2EE)
-        for (wx in listOf(-0.98f, 0.98f)) {
-            for (wz in listOf(-1.18f, 1.18f)) {
-                drawBox(modelMatrix, wx, 0.36f, wz, 0.32f, 0.68f, 0.68f, 0x14161A)
-            }
-        }
-    }
-
-    private fun drawFerrisWheel() {
-        val paints = intArrayOf(0xE53935, 0xFFD700, 0x00BFFF, 0xFF69B4)
-        val rotDeg = Math.toDegrees(engine.ferrisAngle.toDouble()).toFloat()
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, -100f, 12f, 20f)
-        Matrix.rotateM(modelMatrix, 0, rotDeg, 0f, 0f, 1f)
-        drawBox(modelMatrix, 0f, 0f, 0f, 1.6f, 1.6f, 3.2f, 0xFFFFFF)
-        val spokes = 12
-        for (i in 0 until spokes) {
-            val angle = (i * 2.0 * Math.PI / spokes).toFloat()
-            val gx = cos(angle) * 9.5f
-            val gy = sin(angle) * 9.5f
-            drawBox(modelMatrix, gx * 0.5f, gy * 0.5f, 0f, 0.3f, 0.3f, 0.3f, 0xFFFFFF)
-            drawBox(modelMatrix, gx, gy, 0f, 1.7f, 1.5f, 1.8f, paints[i % paints.size])
-        }
-    }
-
-    private fun drawSoccerBall() {
-        Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, engine.ballX, 0.55f, engine.ballZ)
-        drawBox(modelMatrix, 0f, -0.49f, 0f, 0.9f, 0.02f, 0.9f, 0x14532D)
-        drawBox(modelMatrix, 0f, 0f, 0f, 0.85f, 0.85f, 0.85f, 0xF8FAFC)
-        drawBox(modelMatrix, 0f, 0.1f, 0f, 0.9f, 0.25f, 0.25f, 0x111827)
-    }
-
     private fun uploadStaticCityVbo() {
         val boxes = engine.staticBoxes
         val floats = FloatArray(boxes.size * 36 * 9)
@@ -518,8 +714,51 @@ class MyLife3DRenderer(
         staticVbo = uploadFloatArrayVbo(floats)
     }
 
-    private fun uploadUnitCubeVbo() {
-        unitCubeVbo = uploadFloatArrayVbo(UNIT_CUBE)
+    private fun buildUvSphere(latSegs: Int, lonSegs: Int): FloatArray {
+        val out = ArrayList<Float>(latSegs * lonSegs * 36)
+        fun push(theta: Double, phi: Double) {
+            val x = (sin(phi) * cos(theta)).toFloat()
+            val y = cos(phi).toFloat()
+            val z = (sin(phi) * sin(theta)).toFloat()
+            out.add(x * 0.5f); out.add(y * 0.5f); out.add(z * 0.5f)
+            out.add(x); out.add(y); out.add(z)
+        }
+        for (i in 0 until latSegs) {
+            val phi0 = PI * i / latSegs
+            val phi1 = PI * (i + 1) / latSegs
+            for (j in 0 until lonSegs) {
+                val th0 = 2.0 * PI * j / lonSegs
+                val th1 = 2.0 * PI * (j + 1) / lonSegs
+                push(th0, phi0); push(th1, phi0); push(th1, phi1)
+                push(th0, phi0); push(th1, phi1); push(th0, phi1)
+            }
+        }
+        return out.toFloatArray()
+    }
+
+    private fun buildCylinder(segs: Int, topScale: Float): FloatArray {
+        val out = ArrayList<Float>(segs * 4 * 18)
+        val rBot = 0.5f
+        val rTop = 0.5f * topScale
+        for (i in 0 until segs) {
+            val a0 = 2.0 * PI * i / segs
+            val a1 = 2.0 * PI * (i + 1) / segs
+            val c0 = cos(a0).toFloat(); val s0 = sin(a0).toFloat()
+            val c1 = cos(a1).toFloat(); val s1 = sin(a1).toFloat()
+            // Side quad (CCW outward)
+            out.add(c0 * rBot); out.add(-0.5f); out.add(s0 * rBot); out.add(c0); out.add(0f); out.add(s0)
+            out.add(c1 * rBot); out.add(-0.5f); out.add(s1 * rBot); out.add(c1); out.add(0f); out.add(s1)
+            out.add(c1 * rTop); out.add(0.5f); out.add(s1 * rTop); out.add(c1); out.add(0f); out.add(s1)
+
+            out.add(c0 * rBot); out.add(-0.5f); out.add(s0 * rBot); out.add(c0); out.add(0f); out.add(s0)
+            out.add(c1 * rTop); out.add(0.5f); out.add(s1 * rTop); out.add(c1); out.add(0f); out.add(s1)
+            out.add(c0 * rTop); out.add(0.5f); out.add(s0 * rTop); out.add(c0); out.add(0f); out.add(s0)
+            // Top cap (+Y)
+            out.add(0f); out.add(0.5f); out.add(0f); out.add(0f); out.add(1f); out.add(0f)
+            out.add(c1 * rTop); out.add(0.5f); out.add(s1 * rTop); out.add(0f); out.add(1f); out.add(0f)
+            out.add(c0 * rTop); out.add(0.5f); out.add(s0 * rTop); out.add(0f); out.add(1f); out.add(0f)
+        }
+        return out.toFloatArray()
     }
 
     private fun uploadFloatArrayVbo(floats: FloatArray): Int {
@@ -636,7 +875,7 @@ class MyLife3DRenderer(
             }
         """
 
-        // Warm golden sunlight matching main.gd v23 Color(1.0, 0.95, 0.85) + softer fog
+        // Crisp sunny daylight lighting matching Godot MyLife-v23 (warm neutral sun, softer distant sky fog)
         private const val FRAG_SHADER = """
             precision mediump float;
             varying vec3 vColor;
@@ -646,11 +885,11 @@ class MyLife3DRenderer(
                 vec3 sunDir = normalize(vec3(0.45, 0.85, 0.35));
                 vec3 n = normalize(vNorm);
                 float diff = max(dot(n, sunDir), 0.0);
-                float hemi = 0.52 + 0.14 * n.y;
-                vec3 sunTint = vec3(1.0, 0.95, 0.85);
-                vec3 lit = vColor * (hemi + diff * 0.52 * sunTint);
-                vec3 fogColor = vec3(0.51, 0.78, 0.96);
-                float fog = clamp((vDist - 120.0) / 240.0, 0.0, 0.78);
+                float hemi = 0.60 + 0.14 * n.y;
+                vec3 sunTint = vec3(1.0, 0.98, 0.93);
+                vec3 lit = min(vColor * (hemi + diff * 0.48 * sunTint), vec3(1.0));
+                vec3 fogColor = vec3(0.68, 0.87, 0.98);
+                float fog = clamp((vDist - 150.0) / 260.0, 0.0, 0.72);
                 gl_FragColor = vec4(mix(lit, fogColor, fog), 1.0);
             }
         """
@@ -667,11 +906,11 @@ class MyLife3DRenderer(
                 vec3 sunDir = normalize(vec3(0.45, 0.85, 0.35));
                 vec3 n = normalize(vNorm);
                 float diff = max(dot(n, sunDir), 0.0);
-                float hemi = 0.54 + 0.16 * n.y;
-                vec3 sunTint = vec3(1.0, 0.95, 0.85);
-                vec3 lit = base * (hemi + diff * 0.55 * sunTint);
-                vec3 fogColor = vec3(0.51, 0.78, 0.96);
-                float fog = clamp((vDist - 120.0) / 240.0, 0.0, 0.78);
+                float hemi = 0.62 + 0.16 * n.y;
+                vec3 sunTint = vec3(1.0, 0.98, 0.93);
+                vec3 lit = min(base * (hemi + diff * 0.50 * sunTint), vec3(1.0));
+                vec3 fogColor = vec3(0.68, 0.87, 0.98);
+                float fog = clamp((vDist - 150.0) / 260.0, 0.0, 0.72);
                 gl_FragColor = vec4(mix(lit, fogColor, fog), 1.0);
             }
         """

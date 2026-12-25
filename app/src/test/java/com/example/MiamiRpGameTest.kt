@@ -88,7 +88,7 @@ class MiamiRpGameTest {
         assertEquals(13, catalog.districts.size)
         assertEquals(6, catalog.factions.size)
         assertEquals(20, catalog.jobs.size)
-        assertEquals(5, catalog.vehicles.size)
+        assertEquals(6, catalog.vehicles.size)
         assertEquals(8, catalog.properties.size)
         assertEquals(15, catalog.shopItems.size)
     }

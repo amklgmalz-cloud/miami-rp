@@ -59,6 +59,56 @@ data class ModelPlacement(
     val z: Float,
     val yawDeg: Float = 0f,
     val size: Float = 6.5f,
+    val y: Float = 0f,
+)
+
+data class TrafficCarState(
+    val modelKind: String,
+    val colorRgb: Int,
+    val tintBody: Boolean,
+    val axisX: Boolean,
+    val roadCoord: Float,
+    val dir: Float,
+    val speed: Float,
+    var pos: Float,
+) {
+    val x: Float get() = if (axisX) pos else roadCoord + (if (dir > 0f) 2.0f else -2.0f)
+    val z: Float get() = if (axisX) roadCoord + (if (dir > 0f) -2.0f else 2.0f) else pos
+    val yawRad: Float
+        get() = if (axisX) {
+            if (dir > 0f) (-PI / 2.0).toFloat() else (PI / 2.0).toFloat()
+        } else {
+            if (dir > 0f) PI.toFloat() else 0f
+        }
+}
+
+data class PedestrianState(
+    val axisX: Boolean,
+    val sidewalkCoord: Float,
+    val minPos: Float,
+    val maxPos: Float,
+    var pos: Float,
+    var dir: Float,
+    val speed: Float,
+    val shirtIndex: Int,
+    val hatIndex: Int,
+    var walkPhase: Float = 0f,
+) {
+    val x: Float get() = if (axisX) pos else sidewalkCoord
+    val z: Float get() = if (axisX) sidewalkCoord else pos
+    val yawRad: Float
+        get() = if (axisX) {
+            if (dir > 0f) (-PI / 2.0).toFloat() else (PI / 2.0).toFloat()
+        } else {
+            if (dir > 0f) PI.toFloat() else 0f
+        }
+}
+
+data class ProjectedNameTag(
+    val playerId: String,
+    val name: String,
+    val xPx: Float,
+    val yPx: Float,
 )
 
 data class HudSnapshot(
@@ -78,6 +128,8 @@ data class HudSnapshot(
     val fuel: Int,
     val hunger: Int,
     val shirtIndex: Int,
+    val hatIndex: Int,
+    val rainEnabled: Boolean,
     val sprinting: Boolean,
     val cars: List<ParkedCarMini>,
 )
@@ -97,7 +149,8 @@ data class RemotePlayerRenderState(
     val z: Float,
     val yaw: Float,
     val shirtIndex: Int,
-    val carIndex: Int,
+    val hatIndex: Int = 0,
+    val carIndex: Int = -1,
 )
 
 /**
@@ -126,6 +179,24 @@ class MyLifeWorldEngine {
             0xFFD700, // GOLD
             0xFF69B4, // HOT_PINK
             0x32CD32, // LIME_GREEN
+        )
+
+        val HAT_NAMES_AR = arrayOf(
+            "بدون",
+            "كاب",
+            "طربوش",
+            "خوذة",
+            "برنيطة",
+            "تاج",
+        )
+
+        val HAT_NAMES_EN = arrayOf(
+            "None",
+            "Cap",
+            "Fez",
+            "Helmet",
+            "Top Hat",
+            "Crown",
         )
 
         val LANDMARKS = listOf(
@@ -187,11 +258,15 @@ class MyLifeWorldEngine {
     val colliders = mutableListOf<BoxCollider>()
     val palmPositions = PALM_COORDS
     val parkedCars = mutableListOf<ParkedCarState>()
-    // MyLife-v23 KayKit CityBits 3D model placements
+    // MyLife-v23/v24 KayKit CityBits 3D model placements
     val v23Buildings = mutableListOf<ModelPlacement>()
     val streetLights = mutableListOf<ModelPlacement>()
     val parkBenches = mutableListOf<ModelPlacement>()
     val parkBushes = mutableListOf<ModelPlacement>()
+    val v24Props = mutableListOf<ModelPlacement>()
+    val fountainCenters = mutableListOf<Pair<Float, Float>>()
+    val trafficCars = mutableListOf<TrafficCarState>()
+    val pedestrians = mutableListOf<PedestrianState>()
     @Volatile var remotePlayers: List<RemotePlayerRenderState> = emptyList()
 
     // Player state
@@ -205,7 +280,11 @@ class MyLifeWorldEngine {
     var isMoving = false
     var sprinting = false
     var shirtIndex = 0
+    var hatIndex = 0
+    var rainEnabled = false
     var ridingCarIndex = -1
+    var kickTimer = 0f
+    var punchTimer = 0f
 
     // Camera orbit state
     var camYaw = 0f
@@ -217,8 +296,9 @@ class MyLifeWorldEngine {
     var health = 100f
     var hunger = 100f
 
-    // MyLife-v22 animated landmarks (spinning Ferris wheel & kickable soccer ball)
+    // MyLife-v22/v24 animated landmarks (spinning Ferris wheel, fountain spray, kickable soccer ball)
     var ferrisAngle = 0f
+    var fountainPhase = 0f
     var ballX = 100f
     var ballZ = 20f
     var ballVx = 0f
@@ -227,6 +307,7 @@ class MyLifeWorldEngine {
     init {
         buildStaticWorld()
         spawnCars()
+        spawnTrafficAndPedestrians()
     }
 
     private fun addBox(
@@ -254,17 +335,17 @@ class MyLifeWorldEngine {
     }
 
     private fun buildStaticWorld() {
-        // Ground slab — warm olive grass matching main.gd v23 Color(0.33, 0.45, 0.28)
-        addBox(0f, -0.5f, 0f, 400f, 1f, 400f, 0x547347, collide = false)
+        // Ground slab — vibrant sunny Miami grass matching Godot v23 screenshot
+        addBox(0f, -0.5f, 0f, 400f, 1f, 400f, 0x4E8538, collide = false)
 
-        // Roads, concrete sidewalks (±4.8m, 1.6m wide), and dashed lane markings (main.gd v23)
+        // Roads, crisp neutral concrete sidewalks (±4.8m, 1.6m wide), and dashed lane markings
         for (r in ROADS) {
             val rf = r.toFloat()
-            addBox(rf, 0.01f, 0f, 8f, 0.02f, 400f, 0x383A42, collide = false)
-            addBox(0f, 0.02f, rf, 400f, 0.02f, 8f, 0x383A42, collide = false)
+            addBox(rf, 0.01f, 0f, 8f, 0.02f, 400f, 0x3A3D42, collide = false)
+            addBox(0f, 0.02f, rf, 400f, 0.02f, 8f, 0x3A3D42, collide = false)
             for (side in listOf(-4.8f, 4.8f)) {
-                addBox(rf + side, 0.006f, 0f, 1.6f, 0.02f, 400f, 0xA6A199, collide = false)
-                addBox(0f, 0.009f, rf + side, 400f, 0.02f, 1.6f, 0xA6A199, collide = false)
+                addBox(rf + side, 0.006f, 0f, 1.6f, 0.02f, 400f, 0xC8C4BC, collide = false)
+                addBox(0f, 0.009f, rf + side, 400f, 0.02f, 1.6f, 0xC8C4BC, collide = false)
             }
             var d = -195f
             while (d <= 195f) {
@@ -315,6 +396,66 @@ class MyLifeWorldEngine {
                 streetLights.add(ModelPlacement("streetlight", r + 4.3f, d, yawDeg = 0f, size = 1.3f))
                 streetLights.add(ModelPlacement("streetlight", d, r + 4.3f, yawDeg = -90f, size = 1.3f))
             }
+        }
+
+        // MyLife-v24 real KayKit street props: traffic lights, hydrants, dumpsters, trash bins, crates, rooftop water towers
+        v24Props.clear()
+        val intersectionCoords = listOf(-40f, 0f, 40f)
+        for (ix in intersectionCoords) {
+            for (iz in intersectionCoords) {
+                v24Props.add(ModelPlacement("trafficlight_A", ix + 4.6f, iz + 4.6f, yawDeg = 180f, size = 2.6f))
+                v24Props.add(ModelPlacement("trafficlight_B", ix - 4.6f, iz - 4.6f, yawDeg = 0f, size = 2.6f))
+                if (ix == 0f || iz == 0f) {
+                    v24Props.add(ModelPlacement("trafficlight_C", ix + 4.6f, iz - 4.6f, yawDeg = -90f, size = 2.6f))
+                    v24Props.add(ModelPlacement("firehydrant", ix - 4.9f, iz + 7.2f, yawDeg = 0f, size = 0.85f))
+                }
+            }
+        }
+        // Dumpsters, trash bins, and delivery crates near downtown shops, supermarket, restaurant & gas station
+        val trashSpots = listOf(
+            Triple("trash_A", -5.2f, 14.5f),
+            Triple("trash_B", 5.2f, 14.5f),
+            Triple("trash_A", -5.2f, -12.5f),
+            Triple("trash_B", 5.2f, -12.5f),
+            Triple("trash_A", -25.2f, 28.0f),
+            Triple("trash_B", 26.5f, 12.0f),
+            Triple("firehydrant", 4.9f, 22.0f),
+            Triple("firehydrant", -4.9f, 22.0f),
+            Triple("firehydrant", 4.9f, -22.0f),
+            Triple("firehydrant", 25.0f, -12.0f),
+        )
+        for ((kind, tx, tz) in trashSpots) {
+            v24Props.add(ModelPlacement(kind, tx, tz, yawDeg = 0f, size = 0.9f))
+        }
+        val alleyProps = listOf(
+            Triple("dumpster", -14.2f, -14.5f),
+            Triple("dumpster", 14.2f, -14.5f),
+            Triple("dumpster", -14.2f, 14.5f),
+            Triple("dumpster", -34.2f, 27.5f),
+            Triple("dumpster", 34.5f, 17.5f),
+            Triple("box_A", -7.2f, 26.2f),
+            Triple("box_B", -8.1f, 26.2f),
+            Triple("box_A", 7.2f, 26.4f),
+            Triple("box_B", 54.5f, 14.0f),
+            Triple("box_A", 65.5f, 26.0f),
+            Triple("box_B", -26.0f, 33.5f),
+        )
+        for ((kind, ax, az) in alleyProps) {
+            val sz = if (kind == "dumpster") 1.85f else 0.95f
+            val yaw = if (ax < 0f) 90f else -90f
+            v24Props.add(ModelPlacement(kind, ax, az, yawDeg = yaw, size = sz))
+        }
+        // Rooftop water towers crowning downtown & business buildings
+        val waterTowerSpots = listOf(
+            Triple(-10f, -28f, 6.2f),
+            Triple(10f, -14f, 6.2f),
+            Triple(-22f, -14f, 6.2f),
+            Triple(22f, -28f, 6.2f),
+            Triple(51f, 11f, 4.95f),
+            Triple(69f, 29f, 4.95f),
+        )
+        for ((wx, wz, wy) in waterTowerSpots) {
+            v24Props.add(ModelPlacement("watertower", wx, wz, yawDeg = 20f, size = 2.6f, y = wy))
         }
 
         // Key rooms: Hospital, Police, Supermarket
@@ -368,12 +509,17 @@ class MyLifeWorldEngine {
             addBox(ax, 1.35f, az + 0.38f, 0.5f, 0.45f, 0.08f, 0x22C55E, collide = false)
         }
 
-        // Palm trees (trunk + frond canopy boxes for crisp fast GL batching)
+        // Palm trees: slim physics colliders only (rendered smoothly with tapered cylinder + 7 curved fronds in MyLife3DRenderer)
         palmPositions.forEach { (px, pz) ->
-            addBox(px, 2.2f, pz, 0.55f, 4.4f, 0.55f, 0x8D6E63)
-            addBox(px, 4.55f, pz, 3.6f, 0.55f, 1.1f, 0x2E7D32, collide = false)
-            addBox(px, 4.55f, pz, 1.1f, 0.55f, 3.6f, 0x388E3C, collide = false)
-            addBox(px, 4.95f, pz, 1.8f, 0.55f, 1.8f, 0x43A047, collide = false)
+            colliders.add(
+                BoxCollider(
+                    minX = px - 0.25f,
+                    maxX = px + 0.25f,
+                    minZ = pz - 0.25f,
+                    maxZ = pz + 0.25f,
+                    topY = 4.2f,
+                ),
+            )
         }
 
         // MyLife-v22 New Landmarks: Soccer Pitch (100,20), Ferris A-frame base (-100,20), Miami Beach (20,100)
@@ -405,14 +551,21 @@ class MyLifeWorldEngine {
             addBox(20f + ux, 0.3f, 94.5f, 1.1f, 0.35f, 2.2f, 0x2563EB, collide = false)
         }
         for (px in listOf(-15f, 15f)) {
-            addBox(20f + px, 2.2f, 87f, 0.55f, 4.4f, 0.55f, 0x8D6E63)
-            addBox(20f + px, 4.55f, 87f, 3.6f, 0.55f, 1.1f, 0x2E7D32, collide = false)
-            addBox(20f + px, 4.55f, 87f, 1.1f, 0.55f, 3.6f, 0x388E3C, collide = false)
+            colliders.add(
+                BoxCollider(
+                    minX = 20f + px - 0.25f,
+                    maxX = 20f + px + 0.25f,
+                    minZ = 87f - 0.25f,
+                    maxZ = 87f + 0.25f,
+                    topY = 4.2f,
+                ),
+            )
         }
 
         // Deterministic pastel Miami towers & parks (matching seed = 12345 from main.gd v23)
         parkBenches.clear()
         parkBushes.clear()
+        fountainCenters.clear()
         val rng = Random(12345)
         val centers = listOf(-140, -100, -60, -20, 20, 60, 100, 140)
         for (cx in centers) {
@@ -421,16 +574,21 @@ class MyLifeWorldEngine {
                 if ((abs(cx) == 60 || abs(cx) == 100) && cz == 20) continue
                 if (cx == 20 && cz == 100) continue
                 if (rng.nextFloat() < 0.18f) {
-                    // Mini park block with fountain, benches, bushes, and clustered trees (v23)
+                    // Mini park block with animated fountain, benches, bushes, trash bin, and clustered trees (v24)
                     addBox(cx.toFloat(), 0.05f, cz.toFloat(), 30f, 0.08f, 30f, 0x55A630, collide = false)
                     addBox(cx.toFloat(), 0.15f, cz.toFloat(), 8f, 0.22f, 8f, 0x00BFFF, collide = false)
+                    addBox(cx.toFloat(), 0.25f, cz.toFloat(), 8.6f, 0.28f, 0.45f, 0xE2E8F0, collide = false)
+                    addBox(cx.toFloat(), 0.25f, cz.toFloat() + 4.1f, 8.6f, 0.28f, 0.45f, 0xE2E8F0, collide = false)
+                    addBox(cx.toFloat(), 0.25f, cz.toFloat() - 4.1f, 8.6f, 0.28f, 0.45f, 0xE2E8F0, collide = false)
                     addBox(cx.toFloat(), 1.2f, cz.toFloat(), 0.45f, 2.4f, 0.45f, 0x8B4513)
                     addBox(cx.toFloat(), 2.9f, cz.toFloat(), 2.4f, 1.4f, 2.4f, 0x388033, collide = false)
                     addBox(cx.toFloat(), 3.65f, cz.toFloat(), 1.5f, 0.9f, 1.5f, 0x4C9A2A, collide = false)
+                    fountainCenters.add(Pair(cx.toFloat(), cz.toFloat()))
                     parkBenches.add(ModelPlacement("bench", cx - 6f, cz.toFloat(), yawDeg = 90f, size = 2.0f))
                     parkBenches.add(ModelPlacement("bench", cx + 6f, cz.toFloat(), yawDeg = -90f, size = 2.0f))
                     parkBushes.add(ModelPlacement("bush", cx + 2.2f, cz + 2.0f, yawDeg = 0f, size = 1.2f))
                     parkBushes.add(ModelPlacement("bush", cx - 2.6f, cz - 2.4f, yawDeg = 45f, size = 1.2f))
+                    v24Props.add(ModelPlacement("trash_A", cx - 6.8f, cz + 2.8f, yawDeg = 0f, size = 0.85f))
                     continue
                 }
                 for (dx in listOf(-8, 8)) {
@@ -440,8 +598,16 @@ class MyLifeWorldEngine {
                         val tx = (cx + dx).toFloat()
                         val tz = (cz + dz).toFloat()
                         addBox(tx, height * 0.5f, tz, 9.2f, height, 9.2f, color)
-                        // Rooftop parapet trim
-                        addBox(tx, height + 0.25f, tz, 9.6f, 0.5f, 9.6f, 0x334155, collide = false)
+                        // Vertical glass window bands matching build_tower() in main.gd v23
+                        val winH = max(height - 3.2f, 1.0f)
+                        val winY = 2.6f + winH * 0.5f
+                        for (off in listOf(-2.8f, 0f, 2.8f)) {
+                            addBox(tx + off, winY, tz, 1.45f, winH, 9.36f, 0x8EC5E8, collide = false)
+                            addBox(tx, winY, tz + off, 9.36f, winH, 1.45f, 0x8EC5E8, collide = false)
+                        }
+                        // Rooftop parapet trim + AC box
+                        addBox(tx, height + 0.25f, tz, 9.8f, 0.5f, 9.8f, 0x3B4754, collide = false)
+                        addBox(tx + 1.8f, height + 0.9f, tz - 1.8f, 2.2f, 1.0f, 1.8f, 0xCBD5E1, collide = false)
                     }
                 }
             }
@@ -455,12 +621,35 @@ class MyLifeWorldEngine {
 
     private fun spawnCars() {
         parkedCars.clear()
-        // Matches CAR_LOOKS in main.gd v23: ["hatchback", "sedan", "stationwagon", "sedan", "sedan"]
+        // Matches CAR_LOOKS in main.gd v23/v24 + drivable Police cruiser near Police HQ
         parkedCars.add(ParkedCarState(0, "فيات", "Fiat", 16f, 0xDC143C, 2.4f, 10f, 0f, modelKind = "hatchback", tintBody = false))
         parkedCars.add(ParkedCarState(1, "ملاكي", "Sedan", 20f, 0x4169E1, -2.4f, -10f, PI.toFloat(), modelKind = "sedan", tintBody = false))
         parkedCars.add(ParkedCarState(2, "جيب", "Jeep", 24f, 0x556B2F, 34f, 2.4f, (PI / 2).toFloat(), modelKind = "stationwagon", tintBody = false))
         parkedCars.add(ParkedCarState(3, "سبور", "Sports", 29f, 0xFF4500, -34f, -2.4f, (-PI / 2).toFloat(), modelKind = "sedan", tintBody = true))
-        parkedCars.add(ParkedCarState(4, "سوبر", "Supercar", 36f, 0xFFD700, 42.4f, 30f, 0f, modelKind = "taxi", tintBody = false))
+        parkedCars.add(ParkedCarState(4, "تاكسي", "Taxi", 36f, 0xFFD700, 42.4f, 30f, 0f, modelKind = "taxi", tintBody = false))
+        parkedCars.add(ParkedCarState(5, "شرطة", "Police", 32f, 0x2563EB, 24.5f, -12f, (-PI / 2).toFloat(), modelKind = "police", tintBody = false))
+    }
+
+    private fun spawnTrafficAndPedestrians() {
+        trafficCars.clear()
+        trafficCars.add(TrafficCarState("taxi", 0xFFD700, false, axisX = true, roadCoord = 0f, dir = 1f, speed = 8.5f, pos = -72f))
+        trafficCars.add(TrafficCarState("police", 0x2563EB, false, axisX = true, roadCoord = 0f, dir = -1f, speed = 9.5f, pos = 86f))
+        trafficCars.add(TrafficCarState("hatchback", 0xDC143C, false, axisX = false, roadCoord = 0f, dir = -1f, speed = 7.8f, pos = 68f))
+        trafficCars.add(TrafficCarState("stationwagon", 0x16A34A, false, axisX = false, roadCoord = 40f, dir = 1f, speed = 7.2f, pos = -60f))
+        trafficCars.add(TrafficCarState("sedan", 0x3B82F6, false, axisX = true, roadCoord = 40f, dir = -1f, speed = 8.8f, pos = 45f))
+        trafficCars.add(TrafficCarState("taxi", 0xFFD700, false, axisX = false, roadCoord = -40f, dir = -1f, speed = 8.0f, pos = 40f))
+        trafficCars.add(TrafficCarState("sedan", 0xF97316, true, axisX = true, roadCoord = -40f, dir = 1f, speed = 9.2f, pos = -55f))
+        trafficCars.add(TrafficCarState("police", 0x2563EB, false, axisX = false, roadCoord = 40f, dir = -1f, speed = 9.8f, pos = 110f))
+
+        pedestrians.clear()
+        pedestrians.add(PedestrianState(axisX = false, sidewalkCoord = -4.8f, minPos = -36f, maxPos = 36f, pos = 6f, dir = 1f, speed = 1.9f, shirtIndex = 1, hatIndex = 1))
+        pedestrians.add(PedestrianState(axisX = false, sidewalkCoord = 4.8f, minPos = -36f, maxPos = 36f, pos = -10f, dir = -1f, speed = 1.7f, shirtIndex = 2, hatIndex = 0))
+        pedestrians.add(PedestrianState(axisX = false, sidewalkCoord = -4.8f, minPos = -34f, maxPos = 34f, pos = -22f, dir = 1f, speed = 1.8f, shirtIndex = 5, hatIndex = 2))
+        pedestrians.add(PedestrianState(axisX = true, sidewalkCoord = 4.8f, minPos = -34f, maxPos = 34f, pos = -12f, dir = 1f, speed = 2.0f, shirtIndex = 4, hatIndex = 3))
+        pedestrians.add(PedestrianState(axisX = true, sidewalkCoord = -4.8f, minPos = -34f, maxPos = 34f, pos = 18f, dir = -1f, speed = 1.6f, shirtIndex = 6, hatIndex = 4))
+        pedestrians.add(PedestrianState(axisX = true, sidewalkCoord = 44.8f, minPos = -24f, maxPos = 32f, pos = 4f, dir = 1f, speed = 1.9f, shirtIndex = 3, hatIndex = 0))
+        pedestrians.add(PedestrianState(axisX = false, sidewalkCoord = 35.2f, minPos = -28f, maxPos = 32f, pos = -8f, dir = 1f, speed = 1.7f, shirtIndex = 1, hatIndex = 5))
+        pedestrians.add(PedestrianState(axisX = true, sidewalkCoord = -35.2f, minPos = -30f, maxPos = 30f, pos = 12f, dir = -1f, speed = 1.8f, shirtIndex = 2, hatIndex = 1))
     }
 
     fun rotateCamera(deltaYawRad: Float, deltaPitchRad: Float) {
@@ -477,6 +666,14 @@ class MyLifeWorldEngine {
         shirtIndex = (shirtIndex + 1) % SHIRT_COLORS.size
     }
 
+    fun cycleHat() {
+        hatIndex = (hatIndex + 1) % HAT_NAMES_AR.size
+    }
+
+    fun toggleRain() {
+        rainEnabled = !rainEnabled
+    }
+
     fun triggerJump() {
         if (ridingCarIndex < 0 && onFloor) {
             playerVelY = JUMP_SPEED
@@ -486,6 +683,23 @@ class MyLifeWorldEngine {
 
     fun toggleSprint() {
         sprinting = !sprinting
+    }
+
+    fun triggerKick() {
+        if (ridingCarIndex >= 0) return
+        kickTimer = 0.36f
+        val d = hypot(ballX - playerX, ballZ - playerZ)
+        if (d < 4.5f) {
+            val fx = -sin(playerYaw)
+            val fz = -cos(playerYaw)
+            ballVx = fx * 14f
+            ballVz = fz * 14f
+        }
+    }
+
+    fun triggerPunch() {
+        if (ridingCarIndex >= 0) return
+        punchTimer = 0.30f
     }
 
     fun teleportTo(tx: Float, tz: Float) {
@@ -562,6 +776,8 @@ class MyLifeWorldEngine {
      */
     fun step(rawDt: Float, joyX: Float, joyY: Float) {
         val dt = rawDt.coerceIn(0f, 0.05f)
+        if (kickTimer > 0f) kickTimer = max(0f, kickTimer - dt)
+        if (punchTimer > 0f) punchTimer = max(0f, punchTimer - dt)
         val inputX = joyX.coerceIn(-1f, 1f)
         val inputY = joyY.coerceIn(-1f, 1f)
 
@@ -649,8 +865,30 @@ class MyLifeWorldEngine {
             }
         }
 
-        // MyLife-v22 animated spinning Ferris wheel & kickable soccer ball
+        // MyLife-v22/v24 animated spinning Ferris wheel, park fountains & kickable soccer ball
         ferrisAngle += dt * 0.35f
+        fountainPhase += dt * 4.5f
+
+        // Advance AI traffic cars smoothly along Miami avenue lanes
+        for (tc in trafficCars) {
+            tc.pos += tc.dir * tc.speed * dt
+            if (tc.pos > 176f) tc.pos = -176f
+            if (tc.pos < -176f) tc.pos = 176f
+        }
+
+        // Advance walking pedestrians back & forth along concrete sidewalks
+        for (ped in pedestrians) {
+            ped.pos += ped.dir * ped.speed * dt
+            if (ped.pos >= ped.maxPos) {
+                ped.pos = ped.maxPos
+                ped.dir = -1f
+            } else if (ped.pos <= ped.minPos) {
+                ped.pos = ped.minPos
+                ped.dir = 1f
+            }
+            ped.walkPhase += dt * 7.8f
+        }
+
         val distBall = hypot(ballX - playerX, ballZ - playerZ)
         val kickRadius = if (ridingCarIndex >= 0) 2.2f else 1.25f
         if (distBall < kickRadius && distBall > 0.001f) {
@@ -744,6 +982,8 @@ class MyLifeWorldEngine {
             fuel = fuel.toInt(),
             hunger = hunger.toInt(),
             shirtIndex = shirtIndex,
+            hatIndex = hatIndex,
+            rainEnabled = rainEnabled,
             sprinting = sprinting,
             cars = parkedCars.map { ParkedCarMini(it.x, it.z, it.colorRgb, it.index == ridingCarIndex) },
         )
