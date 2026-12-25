@@ -86,6 +86,29 @@ CREATE TABLE IF NOT EXISTS gitops_state (
   applied_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS server_host_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  online INTEGER NOT NULL DEFAULT 1,
+  max_players INTEGER NOT NULL DEFAULT 50,
+  motd TEXT NOT NULL DEFAULT 'مرحبا بك في ميامي ار بي',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS active_players (
+  player_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  x REAL NOT NULL DEFAULT 0,
+  y REAL NOT NULL DEFAULT 0,
+  z REAL NOT NULL DEFAULT 18,
+  yaw REAL NOT NULL DEFAULT 0,
+  shirt INTEGER NOT NULL DEFAULT 0,
+  car_index INTEGER NOT NULL DEFAULT -1,
+  last_seen INTEGER NOT NULL
+);
+
+INSERT OR IGNORE INTO server_host_state (id, online, max_players, motd, updated_at)
+VALUES (1, 1, 50, 'مرحبا بك في ميامي ار بي', '2026-12-25T00:00:00.000Z');
+
 -- Default Miami RP branding seed
 INSERT OR IGNORE INTO branding (
   id, server_name, server_host, server_port, logo_url, splash_bg_url, home_bg_url,
@@ -93,13 +116,14 @@ INSERT OR IGNORE INTO branding (
 ) VALUES (
   1,
   'ميامي ار بي',
-  '127.0.0.1',
-  8080,
+  'miami-rp.amklgmalz.workers.dev',
+  443,
   NULL,
   NULL,
   NULL,
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
   'https://discord.gg/pQWK9BeSw',
-  '1.0.3-mylife-v16'
+  '1.0.5-mylife-host50'
 );
+

@@ -76,4 +76,21 @@ class MyLifeWorldEngineTest {
         assertEquals(e1.staticBoxes.size, e2.staticBoxes.size)
         assertTrue("Expected rich city geometry", e1.staticBoxes.size > 200)
     }
+
+    @Test
+    fun v22LandmarksSpinBallKickAndBeachFish() {
+        val engine = MyLifeWorldEngine()
+        assertEquals(13, MyLifeWorldEngine.LANDMARKS.size)
+        // Spinning Ferris wheel advances every frame
+        engine.step(0.05f, 0f, 0f)
+        assertTrue("Expected Ferris wheel rotation", engine.ferrisAngle > 0f)
+        // Soccer ball moves when player approaches it
+        engine.teleportTo(99.2f, 20f)
+        engine.step(0.05f, 0f, 0f)
+        assertTrue("Expected ball to roll when kicked", engine.ballX > 100f)
+        // Fishing works at Miami Beach
+        engine.teleportTo(20f, 100f)
+        assertTrue(engine.isNearBeach())
+        assertTrue(engine.fishAtBeach() >= 0)
+    }
 }

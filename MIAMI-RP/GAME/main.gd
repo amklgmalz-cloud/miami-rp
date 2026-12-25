@@ -1,6 +1,10 @@
 extends Node3D
 
 const PORT = 7777
+# اكتب هنا IP السيرفر عشان اللاعبين ميكتبوش حاجة
+const SERVER_IP = ""
+# أسماء الأدمن على السيرفر (لازم تسجلها أول واحد عشان محدش ياخدها)
+const ADMINS = []
 const SAVE = "user://save.json"
 const JAIL = Vector3(20, 1.1, 20)
 const RULES = "القوانين: ممنوع الشتيمة - ممنوع تأذي لاعب بدون سبب - التزم بدورك - ممنوع الغش"
@@ -11,8 +15,8 @@ const CARS = [["فيات", 300, 16, Color.CRIMSON], ["ملاكي", 900, 20, Colo
 const PETS = [["قطة", 250, 0.6, Color.ORANGE], ["كلب", 400, 1.0, Color.SIENNA], ["خروف", 700, 1.1, Color.WHITE_SMOKE], ["حصان", 2500, 1.7, Color.SADDLE_BROWN], ["دب", 6000, 1.9, Color.DIM_GRAY]]
 const HATS = [["كاب", 100, 0, Color.RED], ["طربوش", 200, 1, Color.DARK_RED], ["خوذة", 350, 2, Color.YELLOW], ["برنيطة", 600, 3, Color.BLACK], ["تاج", 5000, 4, Color.GOLD]]
 const FOODS = [["عيش", 5, 15], ["فول", 10, 30], ["طعمية", 15, 45], ["كشري", 25, 80], ["مشويات", 60, 100]]
-const VERSION = 16
-# رابط فحص التحديث الإجباري المرتبط تلقائيًا بـ Cloudflare Worker (release.json)
+const VERSION = 22
+# حط هنا رابط ملف التحديث: {"version": 12, "link": "رابط الـ APK"}
 const UPDATE_URL = "https://miami-rp.amklgmalz.workers.dev/api/v1/game-update"
 const GANGS = [["مدني", Color.WHITE_SMOKE], ["عصابة البحر", Color.DEEP_SKY_BLUE], ["عصابة النخيل", Color.LIME_GREEN], ["عصابة الغروب", Color.HOT_PINK], ["الشرطة", Color.ROYAL_BLUE], ["الإسعاف", Color.RED]]
 const RANKS = ["جديد", "عضو", "نائب", "قائد"]
@@ -62,7 +66,7 @@ var hunger_time = 0.0
 var minimap: Control
 var stick: Control
 var cam_yaw = 0.0
-var cam_pitch = 0.6
+var cam_pitch = 0.28
 var look_finger = -1
 var building_models = []
 var car_models = []
@@ -95,6 +99,19 @@ var pay_time = 0.0
 var crash_wait = 0.0
 var attack = 0
 var needs_label: Label
+var grain: NoiseTexture2D
+var sky_paint: ProceduralSkyMaterial
+var sky_step = -1
+var running = false
+var net_time = 0.0
+var ferris: Node3D
+var ball_node: MeshInstance3D
+var ball_speed = Vector3.ZERO
+var ball_wait = 0.0
+var ride_time = 0.0
+var dedicated = false
+var sensitivity = 1.0
+var low_graphics = false
 var attack_time = 0.0
 var big_map: Control
 var edge_mat: StandardMaterial3D
@@ -120,6 +137,9 @@ func _ready():
 	build_world()
 	build_ui()
 	check_update()
+	ip_edit.text = SERVER_IP
+	if OS.has_feature("dedicated_server") or "--server" in OS.get_cmdline_user_args():
+		start_dedicated()
 	build_life()
 	multiplayer.connected_to_server.connect(func(): join.rpc_id(1, my_name, VERSION, my_pass))
 	multiplayer.connection_failed.connect(func(): leave("فشل الاتصال. راجع العنوان والواي فاي"))
@@ -140,7 +160,12 @@ func build_world():
 	env.environment.ambient_light_color = Color(0.5, 0.5, 0.5)
 	add_child(env)
 	sky = env.environment
-	sky.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	sky.tonemap_mode = Environment.TONE_MAPPER_ACES
+	sky_paint = ProceduralSkyMaterial.new()
+	var dome = Sky.new()
+	dome.sky_material = sky_paint
+	sky.sky = dome
+	sky.background_mode = Environment.BG_SKY
 	sky.fog_enabled = true
 	sky.fog_density = 0.004
 	sun.shadow_enabled = true
@@ -170,6 +195,7 @@ func build_world():
 	build_extras()
 	build_station()
 	build_city_extras()
+	build_landmarks()
 	target_prop = Node3D.new()
 	add_child(target_prop)
 	chest = Node3D.new()
@@ -217,7 +243,7 @@ func build_districts():
 		for cz in centers:
 			if abs(cx) == 20 and abs(cz) == 20:
 				continue
-			if abs(cx) == 60 and cz == 20:
+			if (abs(cx) in [60, 100] and cz == 20) or (cx == 20 and cz == 100):
 				continue
 			if rng.randf() < 0.18:
 				build_park(Vector3(cx, 0, cz), rng)
@@ -395,8 +421,8 @@ func build_tower(at, height, paint):
 	var glass = Color(0.55, 0.75, 0.9)
 	var tall = max(height - 3.5, 1.0)
 	for offset in [-3, 0, 3]:
-		add_part(self, Vector3(at.x + offset, 2.8 + tall / 2.0, at.z), Vector3(1.6, tall, 10.1), glass)
-		add_part(self, Vector3(at.x, 2.8 + tall / 2.0, at.z + offset), Vector3(10.1, tall, 1.6), glass)
+		shine(add_part(self, Vector3(at.x + offset, 2.8 + tall / 2.0, at.z), Vector3(1.6, tall, 10.1), glass), 0.7, 0.12)
+		shine(add_part(self, Vector3(at.x, 2.8 + tall / 2.0, at.z + offset), Vector3(10.1, tall, 1.6), glass), 0.7, 0.12)
 	add_part(self, Vector3(at.x, height + 0.25, at.z), Vector3(10.6, 0.5, 10.6), Color.DARK_SLATE_GRAY)
 	add_part(self, Vector3(at.x + 2, height + 1, at.z - 2), Vector3(2.5, 1.2, 2), Color.LIGHT_GRAY)
 	for side in [-5.05, 5.05]:
@@ -464,25 +490,25 @@ func build_park(center, rng):
 
 func map_dot(at, color, size):
 	var offset = Vector2(at.x - me.position.x, at.z - me.position.z)
-	offset = offset.limit_length(104.0)
-	minimap.draw_circle(minimap.size / 2 + offset, size, color)
+	minimap.draw_circle(offset.limit_length(104.0), size, color)
 
 func draw_map():
 	if me == null:
 		return
 	var middle = minimap.size / 2
 	var radius = 110.0
-	minimap.draw_circle(middle, radius + 4, Color.BLACK)
-	minimap.draw_circle(middle, radius, Color(0.1, 0.3, 0.12))
+	minimap.draw_set_transform(middle, cam_yaw, Vector2.ONE)
+	minimap.draw_circle(Vector2.ZERO, radius, Color(0.08, 0.11, 0.14, 0.92))
 	for r in ROADS:
 		var dx = r - me.position.x
 		if abs(dx) < radius:
 			var half = sqrt(radius * radius - dx * dx)
-			minimap.draw_line(middle + Vector2(dx, -half), middle + Vector2(dx, half), Color.GRAY, 5)
+			minimap.draw_line(Vector2(dx, -half), Vector2(dx, half), Color(0.55, 0.58, 0.62), 7)
 		var dz = r - me.position.z
 		if abs(dz) < radius:
 			var wide = sqrt(radius * radius - dz * dz)
-			minimap.draw_line(middle + Vector2(-wide, dz), middle + Vector2(wide, dz), Color.GRAY, 5)
+			minimap.draw_line(Vector2(-wide, dz), Vector2(wide, dz), Color(0.55, 0.58, 0.62), 7)
+	minimap.draw_arc(Vector2.ZERO, radius, 0.0, TAU, 64, Color.WHITE, 4)
 	map_dot(Vector3(-10, 0, 28), Color.ORANGE, 5)
 	map_dot(STATION, Color.RED, 5)
 	map_dot(Vector3(30, 0, 30), Color.HOT_PINK, 5)
@@ -500,15 +526,20 @@ func draw_map():
 		map_dot(ping_at, Color.RED, 8)
 	for id in avatars:
 		map_dot(avatars[id]["node"].position, Color.CORNFLOWER_BLUE, 4)
-	minimap.draw_circle(middle, 6, Color.WHITE)
+	minimap.draw_set_transform(middle, 0.0, Vector2.ONE)
+	var tip = facing + PI - cam_yaw
+	var arrow = PackedVector2Array([Vector2(0, -11).rotated(-tip), Vector2(8, 8).rotated(-tip), Vector2(-8, 8).rotated(-tip)])
+	minimap.draw_colored_polygon(arrow, Color.WHITE)
 
 func make_mesh(mesh, color):
 	var node = MeshInstance3D.new()
 	node.mesh = mesh
 	var mat = StandardMaterial3D.new()
 	mat.albedo_color = color
-	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.roughness = 0.85
+	mat.albedo_texture = grain_texture()
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * 0.25
 	node.material_override = mat
 	return node
 
@@ -587,14 +618,14 @@ func make_person(color):
 	make_limb(person, Vector3(0.17, -0.15, 0), 0.14, 0.75, Color.NAVY_BLUE, Color.BLACK)
 	make_limb(person, Vector3(-0.44, 0.5, 0), 0.11, 0.7, color, skin)
 	make_limb(person, Vector3(0.44, 0.5, 0), 0.11, 0.7, color, skin)
-	add_shape(person, capsule(0.32, 0.9), Vector3(0, 0.2, 0), color)
-	add_shape(person, ball(0.28), Vector3(0, 0.87, 0), skin)
-	var hair = add_shape(person, ball(0.29), Vector3(0, 0.96, -0.05), Color(0.12, 0.07, 0.03))
+	add_shape(person, capsule(0.32, 0.9), Vector3(0, 0.2, 0), color).scale = Vector3(1, 1, 0.65)
+	add_shape(person, ball(0.22), Vector3(0, 0.87, 0), skin)
+	var hair = add_shape(person, ball(0.23), Vector3(0, 0.94, -0.04), Color(0.12, 0.07, 0.03))
 	hair.scale = Vector3(1.02, 0.8, 1.02)
 	for x in [-0.1, 0.1]:
-		add_shape(person, ball(0.04), Vector3(x, 0.9, 0.26), Color.BLACK)
-	add_shape(person, ball(0.05), Vector3(0, 0.83, 0.28), skin)
-	add_part(person, Vector3(0, 0.74, 0.26), Vector3(0.14, 0.03, 0.03), Color.DARK_RED)
+		add_shape(person, ball(0.04), Vector3(x * 0.8, 0.9, 0.2), Color.BLACK)
+	add_shape(person, ball(0.04), Vector3(0, 0.84, 0.22), skin)
+	add_part(person, Vector3(0, 0.76, 0.2), Vector3(0.11, 0.025, 0.02), Color.DARK_RED)
 	var holder = Node3D.new()
 	holder.name = "hat"
 	holder.position = Vector3(0, 1.17, 0)
@@ -606,6 +637,7 @@ func make_car(paint):
 	var body = add_shape(car, capsule(0.5, 2.9), Vector3(0, -0.4, 0), paint)
 	body.rotation.x = PI / 2
 	body.scale = Vector3(1.55, 1, 0.7)
+	shine(body, 0.55, 0.22)
 	var roof = add_shape(car, ball(0.75), Vector3(0, -0.05, -0.2), Color(0.55, 0.8, 0.95))
 	roof.scale = Vector3(0.95, 0.8, 1.2)
 	for x in [-0.75, 0.75]:
@@ -672,6 +704,15 @@ func _process(delta):
 	var glow = 0.15 + 0.4 * light
 	sky.ambient_light_color = Color(glow, glow, glow)
 	sky.fog_light_color = sky.background_color
+	sun.rotation_degrees.x = -lerp(18.0, 60.0, light)
+	# السما بتتحدث كل شوية بس عشان الأداء
+	var step = int(light * 20)
+	if step != sky_step:
+		sky_step = step
+		sky_paint.sky_top_color = Color(0.01, 0.02, 0.07).lerp(Color(0.18, 0.4, 0.75), light)
+		sky_paint.sky_horizon_color = Color(0.05, 0.06, 0.12).lerp(Color(0.72, 0.78, 0.86), light)
+		sky_paint.ground_horizon_color = sky_paint.sky_horizon_color
+		sky_paint.ground_bottom_color = Color(0.1, 0.1, 0.1)
 	for id in avatars:
 		var a = avatars[id]
 		var moving = a["node"].position.distance_to(a["goal"]) > 0.05
@@ -682,6 +723,7 @@ func _process(delta):
 	var hours = fmod(day * 24.0 + 6.0, 24.0)
 	if clock_label != null:
 		clock_label.text = "%02d:%02d" % [int(hours), int(fmod(hours, 1.0) * 60)]
+	ferris.rotation.z += delta * 0.25
 	var raining = fmod(Time.get_unix_time_from_system(), 300.0) < 60.0
 	rain.emitting = raining and hud.visible
 	if me != null:
@@ -766,6 +808,7 @@ func build_ui():
 	add_child(layer)
 	var theme = Theme.new()
 	theme.default_font_size = 24
+	style_theme(theme)
 
 	menu = CenterContainer.new()
 	menu.theme = theme
@@ -787,6 +830,8 @@ func build_ui():
 	menu_msg = label_ui(col, "")
 
 	hud = Control.new()
+	# يمنع الواجهة إنها تتقلب لما لغة الموبايل عربي
+	hud.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	hud.theme = theme
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -799,7 +844,7 @@ func build_ui():
 	stick.draw.connect(draw_stick)
 	hud.add_child(stick)
 
-	var version = label_ui(menu.get_child(0), "ميامي RP - نسخة 16")
+	var version = label_ui(menu.get_child(0), "ميامي RP - نسخة 22")
 	version.modulate = Color.YELLOW
 	info = label_ui(hud, "")
 	info.position = Vector2(20, 10)
@@ -818,7 +863,7 @@ func build_ui():
 	hud.add_child(minimap)
 
 	var side = GridContainer.new()
-	side.columns = 3
+	side.columns = 4
 	side.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	hud.add_child(side)
@@ -826,7 +871,6 @@ func build_ui():
 	button(side, "المتجر", func(): open_panel(shop_panel))
 	button(side, "سباق", func(): act.rpc_id(1, "race"))
 	button(side, "اقبض", func(): act.rpc_id(1, "arrest"))
-	button(side, "اركب / انزل", toggle_ride)
 	button(side, "غير لبسك", change_shirt)
 	button(side, "ارقص", toggle_dance)
 	button(side, "كلاكس", press_horn)
@@ -839,7 +883,8 @@ func build_ui():
 	button(side, "البنك", func(): open_panel(bank_panel))
 	button(side, "شراء/قفل", func(): act.rpc_id(1, "property"))
 	button(side, "الخريطة", toggle_map)
-	button(side, "استخدم", func(): act.rpc_id(1, "use"))
+	button(side, "صيد", func(): act.rpc_id(1, "fish"))
+	button(side, "العجلة 30", func(): act.rpc_id(1, "ferris"))
 	button(side, "عالج", func(): act.rpc_id(1, "heal"))
 	button(side, "رقّي", func(): act.rpc_id(1, "promote"))
 	for b in side.get_children():
@@ -847,6 +892,25 @@ func build_ui():
 		b.add_theme_font_size_override("font_size", 18)
 	button(side, "قرب / بعد", zoom_camera)
 	button(side, "كل", func(): act.rpc_id(1, "eat"))
+
+	button(side, "الجرافيك", toggle_graphics)
+	button(side, "الحساسية", change_sensitivity)
+	var last = side.get_child(side.get_child_count() - 1)
+	for b in [side.get_child(side.get_child_count() - 2), last]:
+		b.custom_minimum_size = Vector2(130, 48)
+		b.add_theme_font_size_override("font_size", 18)
+	# القائمة مقفولة عشان الشاشة تبقى فاضية
+	side.offset_top = 170
+	side.visible = false
+	var quick = HBoxContainer.new()
+	quick.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	quick.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hud.add_child(quick)
+	var use_button = button(quick, "استخدم", func(): act.rpc_id(1, "use"))
+	var ride_button = button(quick, "اركب / انزل", toggle_ride)
+	var menu_button = button(quick, "القائمة", func(): side.visible = not side.visible)
+	for b in [use_button, ride_button, menu_button]:
+		b.custom_minimum_size = Vector2(130, 56)
 
 	var job_items = []
 	for job in JOBS:
@@ -908,6 +972,7 @@ func build_ui():
 	round_button(fight, "لكمة", Color.CRIMSON, strike.bind(2, "punch"))
 	round_button(fight, "ركلة", Color.DARK_ORANGE, strike.bind(3, "kick"))
 	round_button(fight, "نط", Color.ROYAL_BLUE, jump)
+	round_button(fight, "جري", Color.SEA_GREEN, toggle_run)
 
 	big_map = Control.new()
 	big_map.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -924,6 +989,10 @@ func build_ui():
 	hud.add_child(bottom)
 	chat_edit = field(bottom, "اكتب رسالة")
 	button(bottom, "إرسال", send_chat)
+	chat_edit.custom_minimum_size = Vector2(260, 56)
+	arrange_hud()
+	for b in fight.get_children():
+		b.custom_minimum_size = Vector2(84, 84)
 
 func make_panel(items):
 	var center = CenterContainer.new()
@@ -1103,7 +1172,7 @@ func host():
 		add_line("نسخة الويب الاحتياطية: تجول فردي — اللعب الجماعي ENet متاح على APK")
 		return
 	var peer = ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 16) != OK:
+	if peer.create_server(PORT, 64) != OK:
 		menu_msg.text = "مقدرتش أفتح السيرفر"
 		return
 	multiplayer.multiplayer_peer = peer
@@ -1154,8 +1223,6 @@ func start_game():
 		me.add_child(my_person)
 		my_car = make_car(Color.CRIMSON)
 		me.add_child(my_car)
-		outline(my_person)
-		outline(my_car)
 		my_dog = make_dog()
 		add_child(me)
 	me.position = Vector3(randf_range(-3, 3), 1.1, randf_range(-3, 3))
@@ -1232,9 +1299,12 @@ func register(id, player_name):
 	if not data.has(player_name):
 		data[player_name] = {"money": 0, "car": 0, "house": false, "pet": 0, "hat": 0, "xp": 0}
 	var saved = data[player_name]
-	roster[id] = {"name": player_name, "money": int(saved["money"]), "car": int(saved.get("car", 0)), "hat": int(saved.get("hat", 0)), "house": saved["house"], "job": "", "water": int(saved.get("water", 100)), "energy": int(saved.get("energy", 100)), "clean": int(saved.get("clean", 100)), "hp": 100, "armor": int(saved.get("armor", 0)), "bank": int(saved.get("bank", 0)), "rank": int(saved.get("rank", 0)), "punch_at": 0, "gang": int(saved.get("gang", 0)), "stage": 0, "race": -1, "food": 100, "pet": int(saved.get("pet", 0)), "xp": int(saved.get("xp", 0)), "target": null, "jail_until": 0, "pos": Vector3.ZERO}
+	roster[id] = {"name": player_name, "money": int(saved["money"]), "car": int(saved.get("car", 0)), "hat": int(saved.get("hat", 0)), "house": saved["house"], "job": "", "day": Time.get_date_string_from_system(), "fish_at": 0, "water": int(saved.get("water", 100)), "energy": int(saved.get("energy", 100)), "clean": int(saved.get("clean", 100)), "hp": 100, "armor": int(saved.get("armor", 0)), "bank": int(saved.get("bank", 0)), "rank": int(saved.get("rank", 0)), "punch_at": 0, "gang": int(saved.get("gang", 0)), "stage": 0, "race": -1, "food": 100, "pet": int(saved.get("pet", 0)), "xp": int(saved.get("xp", 0)), "target": null, "jail_until": 0, "pos": Vector3.ZERO}
 	if id != 1:
 		entered.rpc_id(id)
+	if saved.get("day", "") != roster[id]["day"]:
+		roster[id]["money"] += 200
+		tell(id, "هدية النهارده 200")
 	sync_all()
 	world.rpc(biz, houses)
 	message.rpc(player_name + " دخل المدينة")
@@ -1245,7 +1315,7 @@ func sync_all():
 	var public = {}
 	for id in roster:
 		var p = roster[id]
-		data[p["name"]] = {"pass": data.get(p["name"], {}).get("pass", ""), "water": p["water"], "energy": p["energy"], "clean": p["clean"], "gang": p["gang"], "rank": p["rank"], "bank": p["bank"], "armor": p["armor"], "money": p["money"], "car": p["car"], "house": p["house"], "pet": p["pet"], "hat": p["hat"], "xp": p["xp"]}
+		data[p["name"]] = {"pass": data.get(p["name"], {}).get("pass", ""), "day": p["day"], "water": p["water"], "energy": p["energy"], "clean": p["clean"], "gang": p["gang"], "rank": p["rank"], "bank": p["bank"], "armor": p["armor"], "money": p["money"], "car": p["car"], "house": p["house"], "pet": p["pet"], "hat": p["hat"], "xp": p["xp"]}
 		public[id] = {"name": p["name"], "water": p["water"], "energy": p["energy"], "clean": p["clean"], "gang": p["gang"], "rank": p["rank"], "bank": p["bank"], "armor": p["armor"], "hp": p["hp"], "money": p["money"], "car": p["car"], "house": p["house"], "job": p["job"], "food": p["food"], "pet": p["pet"], "hat": p["hat"], "xp": p["xp"]}
 	store()
 	update_roster.rpc(public)
@@ -1386,6 +1456,10 @@ func act(what):
 		punch(id, 10)
 	elif what == "use":
 		use_place(id)
+	elif what == "fish":
+		go_fish(id)
+	elif what == "ferris":
+		buy_ride(id)
 	elif what == "kick":
 		punch(id, 15)
 	elif what == "heal":
@@ -1469,15 +1543,15 @@ func say(text):
 		return
 	last_chat[id] = now
 	var clean = str(text).replace("\n", " ").strip_edges().left(80)
-	if id == 1 and (clean.begins_with("/طرد ") or clean.begins_with("/حظر ")):
+	if (id == 1 or roster[id]["name"] in ADMINS) and (clean.begins_with("/طرد ") or clean.begins_with("/حظر ")):
 		var other = find_id(clean.substr(5).strip_edges())
-		if other > 1:
+		if other > 1 and other != id:
 			if clean.begins_with("/حظر "):
 				bans.append(address(other))
 				store()
 			kick(other, "الأدمن طردك")
 		else:
-			tell(1, "مفيش لاعب بالاسم ده")
+			tell(id, "مفيش لاعب بالاسم ده")
 		return
 	message.rpc(roster[id]["name"] + ": " + clean)
 
@@ -1552,8 +1626,6 @@ func update_roster(public):
 			var ride = make_car(Color.GOLD)
 			node.add_child(person)
 			node.add_child(ride)
-			outline(person)
-			outline(ride)
 			var tag = add_label(node, "", Vector3(0, 1.9, 0))
 			add_child(node)
 			avatars[id] = {"node": node, "person": person, "car": ride, "label": tag, "goal": node.position, "dog": make_dog(), "dance": 0}
@@ -1626,10 +1698,13 @@ func _unhandled_input(event):
 		if event.index == finger:
 			move = ((event.position - start) / 100).limit_length(1)
 		elif event.index == look_finger:
-			cam_yaw -= event.relative.x * 0.006
-			cam_pitch = clamp(cam_pitch + event.relative.y * 0.004, 0.2, 1.2)
+			cam_yaw -= event.relative.x * 0.006 * sensitivity
+			cam_pitch = clamp(cam_pitch + event.relative.y * 0.004 * sensitivity, 0.08, 1.2)
 
 func _physics_process(delta):
+	if dedicated:
+		server_tick(delta)
+		return
 	if not hud.visible:
 		return
 	if big_map.visible:
@@ -1654,8 +1729,19 @@ func _physics_process(delta):
 			drive(delta, speed)
 		else:
 			car_speed = 0.0
+	if running and not riding:
+		me.velocity.x *= 1.08 if Vector2(me.velocity.x, me.velocity.z).length() < speed * 1.6 else 1.0
+		me.velocity.z *= 1.08 if Vector2(me.velocity.x, me.velocity.z).length() < speed * 1.6 else 1.0
+	camera.fov = lerp(camera.fov, 70.0 + min(Vector2(me.velocity.x, me.velocity.z).length(), 30.0) * 0.5, min(delta * 4, 1.0))
 	me.velocity.y -= 10 * delta
 	me.move_and_slide()
+	if ride_time > 0:
+		ride_time -= delta
+		var turn = ferris.rotation.z
+		me.position = ferris.position + Vector3(cos(turn), sin(turn), 0) * 10.0
+		me.velocity = Vector3.ZERO
+		if ride_time <= 0:
+			me.position = Vector3(-100, 1.1, 27)
 	crash_wait = max(crash_wait - delta, 0.0)
 	if not riding and roster.has(my_id) and roster[my_id].get("energy", 100) == 0:
 		me.velocity.x *= 0.5
@@ -1668,10 +1754,17 @@ func _physics_process(delta):
 	speed_label.text = "%d كم/س" % int(abs(car_speed) * 5) if riding else ""
 	ping_time = max(ping_time - delta, 0.0)
 	var away = 2.0 if cam_far else 1.0
-	var reach = 13.0 * away
+	var reach = 7.0 * away
 	var offset = Vector3(0, sin(cam_pitch) * reach, cos(cam_pitch) * reach).rotated(Vector3.UP, cam_yaw)
-	camera.position = camera.position.lerp(me.position + offset, min(delta * 10, 1.0))
-	camera.look_at(me.position + Vector3(0, 0.8, 0))
+	var head = me.position + Vector3(0, 1.4, 0)
+	var goal = head + offset
+	var ray = PhysicsRayQueryParameters3D.create(head, goal)
+	ray.exclude = [me.get_rid()]
+	var hit = get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty():
+		goal = head.lerp(hit["position"], 0.9)
+	camera.position = camera.position.lerp(goal, min(delta * 12, 1.0))
+	camera.look_at(me.position + Vector3(0, 1.3, 0))
 	if dir.length() > 0.1 and not riding:
 		facing = lerp_angle(facing, atan2(dir.x, dir.y), min(delta * 12, 1.0))
 	my_person.rotation.y = facing
@@ -1684,29 +1777,13 @@ func _physics_process(delta):
 	attack_time = max(attack_time - delta, 0.0)
 	var emote = attack if attack_time > 0 else (1 if dancing else 0)
 	pose(my_person, emote)
-	pos.rpc(me.position, facing, riding, shirt, emote)
+	# 15 مرة في الثانية بدل 60 عشان الشبكة تستحمل
+	net_time += delta
+	if net_time >= 0.066:
+		net_time = 0.0
+		pos.rpc(me.position, facing, riding, shirt, emote)
 	if multiplayer.is_server():
-		check_jobs()
-		treasure_time += delta
-		pay_time += delta
-		if pay_time >= 60:
-			pay_time = 0.0
-			pay_day()
-		if treasure == null and treasure_time >= 60:
-			treasure_time = 0.0
-			treasure = random_point()
-			show_treasure.rpc(true, treasure)
-		hunger_time += delta
-		if hunger_time >= 5:
-			hunger_time = 0.0
-			for id in roster:
-				roster[id]["food"] = max(roster[id]["food"] - 2, 0)
-				roster[id]["water"] = max(roster[id]["water"] - 2, 0)
-				roster[id]["energy"] = max(roster[id]["energy"] - 1, 0)
-				roster[id]["clean"] = max(roster[id]["clean"] - 1, 0)
-				if roster[id]["food"] == 0 or roster[id]["water"] == 0:
-					hurt(id, 3)
-			sync_all()
+		server_tick(delta)
 
 func check_jobs():
 	if roster.has(1):
@@ -2100,6 +2177,9 @@ func draw_big_map():
 	map_mark(Vector3(30, 0, -30), Color.WHITE, "المستشفى")
 	map_mark(JAIL, Color.BLACK, "السجن")
 	map_mark(BIZ_AT[0], Color.AQUA, "المشاريع")
+	map_mark(Vector3(100, 0, 20), Color.GREEN_YELLOW, "الملعب")
+	map_mark(Vector3(-100, 0, 20), Color.VIOLET, "الملاهي")
+	map_mark(Vector3(20, 0, 100), Color.DEEP_SKY_BLUE, "الشاطئ")
 	map_mark(HOUSE_AT[0], Color.BEIGE, "البيوت")
 	for at in ATMS:
 		map_mark(at, Color.LIME_GREEN, "")
@@ -2140,3 +2220,250 @@ func use_place(id):
 			tell(id, "شربت مية")
 	else:
 		tell(id, "تشرب في المطعم أو الماركت، وتنام في بيتك أو المستشفى")
+
+# ---------- الخامات وشكل الواجهة ----------
+
+# خشونة خفيفة على كل الأسطح بدل اللون السادة
+func grain_texture():
+	if grain == null:
+		var noise = FastNoiseLite.new()
+		noise.frequency = 0.08
+		var ramp = Gradient.new()
+		ramp.set_color(0, Color(0.72, 0.72, 0.72))
+		ramp.set_color(1, Color.WHITE)
+		grain = NoiseTexture2D.new()
+		grain.width = 128
+		grain.height = 128
+		grain.seamless = true
+		grain.noise = noise
+		grain.color_ramp = ramp
+	return grain
+
+func shine(node, metal, rough):
+	node.material_override.metallic = metal
+	node.material_override.roughness = rough
+
+func flat_box(color, border):
+	var box = StyleBoxFlat.new()
+	box.bg_color = color
+	box.set_corner_radius_all(12)
+	box.set_border_width_all(2)
+	box.border_color = border
+	box.set_content_margin_all(8)
+	return box
+
+func style_theme(theme):
+	var dark = Color(0.07, 0.09, 0.13, 0.82)
+	var edge = Color(1, 1, 1, 0.18)
+	theme.set_stylebox("normal", "Button", flat_box(dark, edge))
+	theme.set_stylebox("hover", "Button", flat_box(dark, edge))
+	theme.set_stylebox("pressed", "Button", flat_box(Color(0.85, 0.2, 0.5, 0.95), Color.WHITE))
+	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	theme.set_stylebox("normal", "LineEdit", flat_box(dark, edge))
+	theme.set_stylebox("panel", "PanelContainer", flat_box(Color(0.05, 0.06, 0.09, 0.95), Color.HOT_PINK))
+	theme.set_stylebox("background", "ProgressBar", flat_box(dark, edge))
+	theme.set_color("font_outline_color", "Label", Color.BLACK)
+	theme.set_constant("outline_size", "Label", 6)
+
+func toggle_run():
+	running = not running
+	add_line("الجري شغال" if running else "مشي عادي")
+
+# ---------- معالم المدينة ----------
+
+func build_landmarks():
+	build_pitch(Vector3(100, 0, 20))
+	build_ferris(Vector3(-100, 0, 20))
+	build_beach(Vector3(20, 0, 100))
+
+func build_pitch(c):
+	add_part(self, c + Vector3(0, 0.06, 0), Vector3(30, 0.05, 22), Color.FOREST_GREEN)
+	add_part(self, c + Vector3(0, 0.1, 0), Vector3(0.3, 0.02, 22), Color.WHITE)
+	for side in [-1, 1]:
+		add_part(self, c + Vector3(0, 0.1, side * 11), Vector3(30, 0.02, 0.3), Color.WHITE)
+		add_part(self, c + Vector3(side * 15, 0.1, 0), Vector3(0.3, 0.02, 22), Color.WHITE)
+		for post in [-3, 3]:
+			add_part(self, c + Vector3(side * 14.5, 1.2, post), Vector3(0.2, 2.4, 0.2), Color.WHITE)
+		add_part(self, c + Vector3(side * 14.5, 2.4, 0), Vector3(0.2, 0.2, 6.2), Color.WHITE)
+	ball_node = add_shape(self, ball(0.5), c + Vector3(0, 0.55, 0), Color.WHITE)
+	add_label(self, "ملعب ميامي", c + Vector3(0, 6, 0))
+
+func build_ferris(c):
+	for x in [-3.0, 3.0]:
+		var leg = add_part(self, c + Vector3(x, 6, 1.2), Vector3(0.6, 13, 0.6), Color.LIGHT_GRAY)
+		leg.rotation.z = x / 13.0
+	ferris = Node3D.new()
+	ferris.position = c + Vector3(0, 12, 0)
+	add_child(ferris)
+	var paints = [Color.RED, Color.GOLD, Color.DEEP_SKY_BLUE, Color.HOT_PINK]
+	for i in 12:
+		var angle = i * TAU / 12
+		var spoke = add_part(ferris, Vector3(cos(angle), sin(angle), 0) * 5.0, Vector3(10, 0.2, 0.2), Color.WHITE)
+		spoke.rotation.z = angle
+		add_part(ferris, Vector3(cos(angle), sin(angle), 0) * 10.0, Vector3(1.8, 1.6, 1.8), paints[i % 4])
+	add_label(self, "ملاهي ميامي", c + Vector3(0, 25, 0))
+
+func build_beach(c):
+	add_part(self, c + Vector3(0, 0.05, 0), Vector3(32, 0.05, 32), Color.NAVAJO_WHITE)
+	var water = add_part(self, c + Vector3(0, 0.1, 6), Vector3(32, 0.05, 18), Color.DARK_TURQUOISE)
+	shine(water, 0.4, 0.05)
+	for x in [-12, -4, 4, 12]:
+		add_part(self, c + Vector3(x, 1, -8), Vector3(0.15, 2, 0.15), Color.WHITE)
+		add_shape(self, wheel(1.8, 0.25), c + Vector3(x, 2.1, -8), Color.CORAL)
+		add_part(self, c + Vector3(x, 0.3, -5.5), Vector3(1, 0.3, 2.2), Color.ROYAL_BLUE)
+	for x in [-15, 15]:
+		build_palm(c + Vector3(x, 0, -13))
+	add_label(self, "شاطئ ميامي", c + Vector3(0, 6, 0))
+
+# ---------- الكورة والصيد والملاهي ----------
+
+# السيرفر بس هو اللي بيحرك الكورة ويبعت مكانها
+func move_ball(delta):
+	var at = ball_node.position
+	for id in roster:
+		var gap = at - roster[id]["pos"]
+		if Vector2(gap.x, gap.z).length() < 1.4 and abs(gap.y) < 2:
+			var push = Vector3(gap.x, 0, gap.z).normalized()
+			ball_speed = push * 14.0
+	at += ball_speed * delta
+	ball_speed = ball_speed.move_toward(Vector3.ZERO, 7.0 * delta)
+	if abs(at.x - 100) > 14.3 and abs(at.z - 20) < 3:
+		var side = "اليمين" if at.x > 100 else "الشمال"
+		message.rpc("جووون! في مرمى " + side)
+		at = Vector3(100, 0.55, 20)
+		ball_speed = Vector3.ZERO
+	if abs(at.x - 100) > 14.5:
+		ball_speed.x = -ball_speed.x
+		at.x = clamp(at.x, 85.5, 114.5)
+	if abs(at.z - 20) > 10.5:
+		ball_speed.z = -ball_speed.z
+		at.z = clamp(at.z, 9.5, 30.5)
+	ball_node.position = at
+	ball_wait += delta
+	if ball_wait >= 0.066:
+		ball_wait = 0.0
+		ball_at.rpc(at)
+
+@rpc("authority", "unreliable_ordered")
+func ball_at(point):
+	ball_node.position = point
+
+func go_fish(id):
+	var p = roster[id]
+	var at = p["pos"]
+	if abs(at.x - 20) > 17 or abs(at.z - 106) > 11:
+		tell(id, "الصيد عند مية الشاطئ")
+	elif Time.get_ticks_msec() < p["fish_at"]:
+		tell(id, "استنى السنارة")
+	else:
+		p["fish_at"] = Time.get_ticks_msec() + 6000
+		var prize = [0, 10, 25, 40, 60, 150].pick_random()
+		p["money"] += prize
+		tell(id, "السمكة اتباعت بـ" + str(prize) if prize > 0 else "مفيش سمك المرة دي")
+
+func buy_ride(id):
+	var p = roster[id]
+	if Vector2(p["pos"].x + 100, p["pos"].z - 20).length() > 10:
+		tell(id, "روح الملاهي الأول")
+	elif p["money"] < 30:
+		tell(id, "التذكرة بـ30")
+	else:
+		p["money"] -= 30
+		if id == 1:
+			start_ride()
+		else:
+			start_ride.rpc_id(id)
+
+@rpc("authority", "reliable")
+func start_ride():
+	riding = false
+	car_speed = 0.0
+	ride_time = 20.0
+
+# ---------- السيرفر المستقل ----------
+
+func server_tick(delta):
+	check_jobs()
+	treasure_time += delta
+	move_ball(delta)
+	pay_time += delta
+	if pay_time >= 60:
+		pay_time = 0.0
+		pay_day()
+	if treasure == null and treasure_time >= 60:
+		treasure_time = 0.0
+		treasure = random_point()
+		show_treasure.rpc(true, treasure)
+	hunger_time += delta
+	if hunger_time >= 5:
+		hunger_time = 0.0
+		for id in roster:
+			roster[id]["food"] = max(roster[id]["food"] - 2, 0)
+			roster[id]["water"] = max(roster[id]["water"] - 2, 0)
+			roster[id]["energy"] = max(roster[id]["energy"] - 1, 0)
+			roster[id]["clean"] = max(roster[id]["clean"] - 1, 0)
+			if roster[id]["food"] == 0 or roster[id]["water"] == 0:
+				hurt(id, 3)
+		sync_all()
+
+func start_dedicated():
+	var peer = ENetMultiplayerPeer.new()
+	if peer.create_server(PORT, 64) != OK:
+		print("Could not open port ", PORT)
+		get_tree().quit(1)
+		return
+	multiplayer.multiplayer_peer = peer
+	load_save()
+	dedicated = true
+	menu.visible = false
+	print("Miami RP server running on UDP port ", PORT)
+
+# ---------- الإعدادات ----------
+
+func toggle_graphics():
+	low_graphics = not low_graphics
+	sun.shadow_enabled = not low_graphics
+	sky.fog_enabled = not low_graphics
+	for person in walkers:
+		person.visible = not low_graphics
+	add_line("جرافيك خفيف" if low_graphics else "جرافيك عالي")
+
+func change_sensitivity():
+	sensitivity += 0.5
+	if sensitivity > 2.0:
+		sensitivity = 0.5
+	add_line("حساسية الكاميرا " + str(sensitivity))
+
+# ---------- ترتيب الشاشة ----------
+
+# يثبت عنصر في ركن: يمين الشاشة لو x بالسالب
+func place(node, x, y, width, height):
+	var side_anchor = 1.0 if x < 0 else 0.0
+	node.anchor_left = side_anchor
+	node.anchor_right = side_anchor
+	node.anchor_top = 0.0
+	node.anchor_bottom = 0.0
+	node.offset_left = x
+	node.offset_right = x + width
+	node.offset_top = y
+	node.offset_bottom = y + height
+
+func arrange_hud():
+	# الشمال: الخريطة وتحتها الاحتياجات
+	place(minimap, 14, 10, 220, 220)
+	place(food_bar, 24, 244, 200, 20)
+	place(fuel_bar, 24, 270, 200, 20)
+	place(needs_label, 14, 296, 330, 28)
+	place(speed_label, 24, 330, 200, 30)
+	needs_label.add_theme_font_size_override("font_size", 16)
+	# اليمين: الفلوس والدم والدرع
+	place(money_label, -270, 62, 180, 44)
+	place(clock_label, -84, 72, 80, 30)
+	place(health_bar, -270, 110, 250, 18)
+	place(armor_bar, -270, 134, 250, 18)
+	place(info, -270, 160, 260, 180)
+	info.add_theme_font_size_override("font_size", 15)
+	# الشات فوق جنب الخريطة
+	place(log_box, 250, 8, 420, 170)
+	log_box.add_theme_font_size_override("font_size", 17)
+	log_box.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

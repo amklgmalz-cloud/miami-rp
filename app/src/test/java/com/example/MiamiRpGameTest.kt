@@ -85,7 +85,7 @@ class MiamiRpGameTest {
         val catalog = MiamiRpCatalogLoader.load(context)
         assertEquals("MIAMI RP", catalog.gameName)
         assertEquals(LauncherConfig.BUNDLED_GAME_VERSION, catalog.version)
-        assertEquals(10, catalog.districts.size)
+        assertEquals(13, catalog.districts.size)
         assertEquals(6, catalog.factions.size)
         assertEquals(20, catalog.jobs.size)
         assertEquals(5, catalog.vehicles.size)

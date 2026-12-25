@@ -155,6 +155,12 @@ class MyLife3DRenderer(
         for (car in engine.parkedCars) {
             drawCar(car)
         }
+        drawFerrisWheel()
+        drawSoccerBall()
+        val remotes = engine.remotePlayers
+        for (rp in remotes) {
+            drawCharacterAt(rp.x, rp.y, rp.z, rp.yaw, rp.shirtIndex, swinging = 0f)
+        }
         if (!riding) {
             drawPlayer()
         }
@@ -197,8 +203,20 @@ class MyLife3DRenderer(
     }
 
     private fun drawPlayer() {
-        val yawDeg = Math.toDegrees(engine.playerYaw.toDouble()).toFloat()
-        val shirtColor = MyLifeWorldEngine.SHIRT_COLORS[engine.shirtIndex % MyLifeWorldEngine.SHIRT_COLORS.size]
+        val swing = if (engine.isMoving && engine.onFloor) sin(engine.walkPhase) * 34f else 0f
+        drawCharacterAt(engine.playerX, engine.playerY, engine.playerZ, engine.playerYaw, engine.shirtIndex, swing)
+    }
+
+    private fun drawCharacterAt(
+        px: Float,
+        py: Float,
+        pz: Float,
+        yawRad: Float,
+        shirtIdx: Int,
+        swinging: Float,
+    ) {
+        val yawDeg = Math.toDegrees(yawRad.toDouble()).toFloat()
+        val shirtColor = MyLifeWorldEngine.SHIRT_COLORS[kotlin.math.abs(shirtIdx) % MyLifeWorldEngine.SHIRT_COLORS.size]
         val skinColor = 0xDEB887
         val pantsColor = 0x1E3A5F
         val shoeColor = 0x14171D
@@ -206,27 +224,25 @@ class MyLife3DRenderer(
 
         // Ground contact shadow pad
         Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, engine.playerX, 0.055f, engine.playerZ)
-        val shadowScale = (1f - engine.playerY * 0.14f).coerceIn(0.4f, 1f)
+        Matrix.translateM(modelMatrix, 0, px, 0.055f, pz)
+        val shadowScale = (1f - py * 0.14f).coerceIn(0.4f, 1f)
         drawBox(modelMatrix, 0f, 0f, 0f, 0.9f * shadowScale, 0.02f, 0.9f * shadowScale, 0x102A1A)
 
         // Character root transform (forward = -Z)
         Matrix.setIdentityM(modelMatrix, 0)
-        Matrix.translateM(modelMatrix, 0, engine.playerX, engine.playerY, engine.playerZ)
+        Matrix.translateM(modelMatrix, 0, px, py, pz)
         Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
 
-        val swing = if (engine.isMoving && engine.onFloor) sin(engine.walkPhase) * 34f else 0f
-
         // Legs (pivoted around hip at y = 0.85)
-        drawSwingingLimb(-0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, swing)
-        drawSwingingLimb(0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, -swing)
+        drawSwingingLimb(-0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, swinging)
+        drawSwingingLimb(0.18f, 0.85f, 0.24f, 0.72f, 0.24f, pantsColor, shoeColor, -swinging)
 
         // Torso
         drawBox(modelMatrix, 0f, 1.24f, 0f, 0.68f, 0.76f, 0.36f, shirtColor)
 
         // Arms (pivoted around shoulder at y = 1.54)
-        drawSwingingLimb(-0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, -swing)
-        drawSwingingLimb(0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, swing)
+        drawSwingingLimb(-0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, -swinging)
+        drawSwingingLimb(0.46f, 1.54f, 0.2f, 0.62f, 0.2f, shirtColor, skinColor, swinging)
 
         // Head, hair, eyes facing -Z
         drawBox(modelMatrix, 0f, 1.88f, 0f, 0.48f, 0.48f, 0.46f, skinColor)
@@ -285,6 +301,32 @@ class MyLife3DRenderer(
             drawBox(modelMatrix, hx, 0.75f, -1.94f, 0.36f, 0.18f, 0.08f, 0xFFF59D)
             drawBox(modelMatrix, hx, 0.75f, 1.94f, 0.38f, 0.18f, 0.08f, 0xEF4444)
         }
+    }
+
+    private fun drawFerrisWheel() {
+        val paints = intArrayOf(0xE53935, 0xFFD700, 0x00BFFF, 0xFF69B4)
+        val rotDeg = Math.toDegrees(engine.ferrisAngle.toDouble()).toFloat()
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, -100f, 12f, 20f)
+        Matrix.rotateM(modelMatrix, 0, rotDeg, 0f, 0f, 1f)
+        // Center hub
+        drawBox(modelMatrix, 0f, 0f, 0f, 1.6f, 1.6f, 3.2f, 0xFFFFFF)
+        val spokes = 12
+        for (i in 0 until spokes) {
+            val angle = (i * 2.0 * Math.PI / spokes).toFloat()
+            val gx = cos(angle) * 9.5f
+            val gy = sin(angle) * 9.5f
+            drawBox(modelMatrix, gx * 0.5f, gy * 0.5f, 0f, 0.3f, 0.3f, 0.3f, 0xFFFFFF)
+            drawBox(modelMatrix, gx, gy, 0f, 1.7f, 1.5f, 1.8f, paints[i % paints.size])
+        }
+    }
+
+    private fun drawSoccerBall() {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, engine.ballX, 0.55f, engine.ballZ)
+        drawBox(modelMatrix, 0f, -0.49f, 0f, 0.9f, 0.02f, 0.9f, 0x14532D)
+        drawBox(modelMatrix, 0f, 0f, 0f, 0.85f, 0.85f, 0.85f, 0xF8FAFC)
+        drawBox(modelMatrix, 0f, 0.1f, 0f, 0.9f, 0.25f, 0.25f, 0x111827)
     }
 
     private fun uploadStaticCityVbo() {

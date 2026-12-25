@@ -95,29 +95,50 @@ class LauncherRepository(private val context: Context) {
         val (safeHost, replaced) = sanitizeHost(host)
         val safePort = if (replaced) LauncherConfig.DEFAULT_SERVER_PORT else port.coerceIn(1, 65535)
 
-        // Query the standalone MIAMI RP Node.js server directly via HTTP/HTTPS `/api/health`
-        val health = MiamiRpHealthClient.query(safeHost, safePort, okHttpClient)
-        if (health != null) {
-            return@withContext ServerStatusResponse(
-                online = health.online,
-                serverName = LauncherConfig.DEFAULT_SERVER_NAME,
-                host = safeHost,
-                port = safePort,
-                players = health.onlinePlayers,
-                maxPlayers = health.maxPlayers,
-                gamemode = "MIAMI RP v${health.latestVersion}",
-                pingMs = health.pingMs,
-            )
+        // 1. Primary: Query our live 50-player Cloudflare Worker host status
+        val api = LauncherNetworkClient.createService(apiBaseUrl, okHttpClient)
+        if (api != null) {
+            val startNs = System.nanoTime()
+            try {
+                val remote = api.getServerStatus()
+                val pingMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+                if (remote.maxPlayers > 0) {
+                    return@withContext remote.copy(
+                        serverName = remote.serverName.ifBlank { LauncherConfig.DEFAULT_SERVER_NAME },
+                        pingMs = pingMs,
+                    )
+                }
+            } catch (_: Exception) {
+                // Fall back to direct health check if user configured a custom VPS
+            }
         }
 
-        // Honest offline state when no VPS or local MIAMI RP server is running yet
+        // 2. Fallback: Direct VPS `/api/health` if user configured a non-localhost custom server
+        val isLocal = safeHost == "127.0.0.1" || safeHost == "localhost"
+        if (!isLocal) {
+            val health = MiamiRpHealthClient.query(safeHost, safePort, okHttpClient)
+            if (health != null) {
+                return@withContext ServerStatusResponse(
+                    online = health.online,
+                    serverName = LauncherConfig.DEFAULT_SERVER_NAME,
+                    host = safeHost,
+                    port = safePort,
+                    players = health.onlinePlayers,
+                    maxPlayers = health.maxPlayers,
+                    gamemode = "MIAMI RP v${health.latestVersion}",
+                    pingMs = health.pingMs,
+                )
+            }
+        }
+
+        // Honest offline state when host is turned off or unreachable
         ServerStatusResponse(
             online = false,
             serverName = LauncherConfig.DEFAULT_SERVER_NAME,
             host = safeHost,
             port = safePort,
             players = 0,
-            maxPlayers = 0,
+            maxPlayers = LauncherConfig.DEFAULT_MAX_PLAYERS,
             pingMs = null,
         )
     }

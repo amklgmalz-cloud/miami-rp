@@ -79,6 +79,17 @@ data class ParkedCarMini(
     val active: Boolean,
 )
 
+data class RemotePlayerRenderState(
+    val playerId: String,
+    val name: String,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val yaw: Float,
+    val shirtIndex: Int,
+    val carIndex: Int,
+)
+
 /**
  * Pure-Kotlin 3D world layout and physics engine mirroring MIAMI-RP/GAME/main.gd (MyLife-v16).
  * Kept free of Android/OpenGL imports so physics, collisions, and driving are unit-testable on JVM.
@@ -118,6 +129,9 @@ class MyLifeWorldEngine {
             WorldLandmark("restaurant", "المطعم", "Restaurant", -10f, 28f, 0xFF7043),
             WorldLandmark("biz", "حي التجارة", "Business District", 60f, 20f, 0x26C6DA),
             WorldLandmark("houses", "الحي السكني", "Housing District", -60f, 20f, 0xB8F53B),
+            WorldLandmark("pitch", "ملعب ميامي", "Miami Pitch", 100f, 20f, 0x22C55E),
+            WorldLandmark("ferris", "ملاهي ميامي", "Ferris Park", -100f, 20f, 0xEC4899),
+            WorldLandmark("beach", "شاطئ ميامي", "Miami Beach", 20f, 100f, 0x06B6D4),
         )
 
         private val PASTEL_PAINTS = intArrayOf(
@@ -163,6 +177,7 @@ class MyLifeWorldEngine {
     val colliders = mutableListOf<BoxCollider>()
     val palmPositions = PALM_COORDS
     val parkedCars = mutableListOf<ParkedCarState>()
+    @Volatile var remotePlayers: List<RemotePlayerRenderState> = emptyList()
 
     // Player state
     var playerX = 0f
@@ -186,6 +201,13 @@ class MyLifeWorldEngine {
     var fuel = 100f
     var health = 100f
     var hunger = 100f
+
+    // MyLife-v22 animated landmarks (spinning Ferris wheel & kickable soccer ball)
+    var ferrisAngle = 0f
+    var ballX = 100f
+    var ballZ = 20f
+    var ballVx = 0f
+    var ballVz = 0f
 
     init {
         buildStaticWorld()
@@ -333,13 +355,48 @@ class MyLifeWorldEngine {
             addBox(px, 4.95f, pz, 1.8f, 0.55f, 1.8f, 0x43A047, collide = false)
         }
 
-        // Deterministic pastel Miami towers (matching seed = 12345 from main.gd)
+        // MyLife-v22 New Landmarks: Soccer Pitch (100,20), Ferris A-frame base (-100,20), Miami Beach (20,100)
+        // 1. Soccer Pitch (30x22 forest green turf, white lines, 2 goals)
+        addBox(100f, 0.06f, 20f, 30f, 0.08f, 22f, 0x228B22, collide = false)
+        addBox(100f, 0.11f, 20f, 0.35f, 0.03f, 22f, 0xFFFFFF, collide = false)
+        for (side in listOf(-1f, 1f)) {
+            addBox(100f, 0.11f, 20f + side * 11f, 30f, 0.03f, 0.35f, 0xFFFFFF, collide = false)
+            addBox(100f + side * 15f, 0.11f, 20f, 0.35f, 0.03f, 22f, 0xFFFFFF, collide = false)
+            for (post in listOf(-3f, 3f)) {
+                addBox(100f + side * 14.5f, 1.2f, 20f + post, 0.25f, 2.4f, 0.25f, 0xFFFFFF)
+            }
+            addBox(100f + side * 14.5f, 2.4f, 20f, 0.25f, 0.25f, 6.25f, 0xFFFFFF, collide = false)
+        }
+
+        // 2. Ferris Wheel support base at (-100, 20) (rotating wheel drawn dynamically in MyLife3DRenderer)
+        addBox(-100f, 0.06f, 20f, 18f, 0.12f, 14f, 0x475569, collide = false)
+        addBox(-103f, 6.0f, 21.4f, 0.8f, 12.0f, 0.8f, 0xCBD5E1)
+        addBox(-97f, 6.0f, 21.4f, 0.8f, 12.0f, 0.8f, 0xCBD5E1)
+        addBox(-103f, 6.0f, 18.6f, 0.8f, 12.0f, 0.8f, 0xCBD5E1)
+        addBox(-97f, 6.0f, 18.6f, 0.8f, 12.0f, 0.8f, 0xCBD5E1)
+
+        // 3. Miami Beach at (20, 100) (golden sand, turquoise ocean, umbrellas, loungers, palms)
+        addBox(20f, 0.05f, 100f, 32f, 0.08f, 32f, 0xF4D5A6, collide = false)
+        addBox(20f, 0.10f, 106f, 32f, 0.06f, 18f, 0x00A8B5, collide = false)
+        for (ux in listOf(-12f, -4f, 4f, 12f)) {
+            addBox(20f + ux, 1.1f, 92f, 0.2f, 2.2f, 0.2f, 0xF8FAFC)
+            addBox(20f + ux, 2.25f, 92f, 3.0f, 0.35f, 3.0f, 0xFF7F50, collide = false)
+            addBox(20f + ux, 0.3f, 94.5f, 1.1f, 0.35f, 2.2f, 0x2563EB, collide = false)
+        }
+        for (px in listOf(-15f, 15f)) {
+            addBox(20f + px, 2.2f, 87f, 0.55f, 4.4f, 0.55f, 0x8D6E63)
+            addBox(20f + px, 4.55f, 87f, 3.6f, 0.55f, 1.1f, 0x2E7D32, collide = false)
+            addBox(20f + px, 4.55f, 87f, 1.1f, 0.55f, 3.6f, 0x388E3C, collide = false)
+        }
+
+        // Deterministic pastel Miami towers (matching seed = 12345 from main.gd v22)
         val rng = Random(12345)
         val centers = listOf(-140, -100, -60, -20, 20, 60, 100, 140)
         for (cx in centers) {
             for (cz in centers) {
                 if (abs(cx) == 20 && abs(cz) == 20) continue
-                if (abs(cx) == 60 && cz == 20) continue
+                if ((abs(cx) == 60 || abs(cx) == 100) && cz == 20) continue
+                if (cx == 20 && cz == 100) continue
                 if (rng.nextFloat() < 0.18f) {
                     // Mini park block
                     addBox(cx.toFloat(), 0.06f, cz.toFloat(), 20f, 0.12f, 20f, 0x2E9E47, collide = false)
@@ -400,6 +457,30 @@ class MyLifeWorldEngine {
 
     fun toggleSprint() {
         sprinting = !sprinting
+    }
+
+    fun teleportTo(tx: Float, tz: Float) {
+        if (ridingCarIndex >= 0) {
+            val car = parkedCars[ridingCarIndex]
+            car.x = tx
+            car.z = tz
+            car.speed = 0f
+        }
+        playerX = tx
+        playerZ = tz
+        playerY = 0f
+        playerVelY = 0f
+        onFloor = true
+    }
+
+    fun isNearBeach(): Boolean = abs(playerX - 20f) <= 17f && abs(playerZ - 106f) <= 13f
+
+    fun fishAtBeach(): Int {
+        if (!isNearBeach()) return -1
+        val prizes = intArrayOf(0, 10, 25, 40, 60, 150)
+        val won = prizes[Random.nextInt(prizes.size)]
+        cash += won
+        return won
     }
 
     fun findNearestCarIndex(): Int {
@@ -537,6 +618,33 @@ class MyLifeWorldEngine {
                     onFloor = true
                 }
             }
+        }
+
+        // MyLife-v22 animated spinning Ferris wheel & kickable soccer ball
+        ferrisAngle += dt * 0.35f
+        val distBall = hypot(ballX - playerX, ballZ - playerZ)
+        val kickRadius = if (ridingCarIndex >= 0) 2.2f else 1.25f
+        if (distBall < kickRadius && distBall > 0.001f) {
+            val nx = (ballX - playerX) / distBall
+            val nz = (ballZ - playerZ) / distBall
+            val kickForce = if (ridingCarIndex >= 0) 14f else 9f
+            ballVx = nx * kickForce
+            ballVz = nz * kickForce
+        }
+        if (abs(ballVx) > 0.02f || abs(ballVz) > 0.02f) {
+            ballX += ballVx * dt
+            ballZ += ballVz * dt
+            if (ballX < 86f || ballX > 114f) {
+                ballX = ballX.coerceIn(86f, 114f)
+                ballVx *= -0.7f
+            }
+            if (ballZ < 10f || ballZ > 30f) {
+                ballZ = ballZ.coerceIn(10f, 30f)
+                ballVz *= -0.7f
+            }
+            val damp = max(0f, 1f - 2.4f * dt)
+            ballVx *= damp
+            ballVz *= damp
         }
     }
 

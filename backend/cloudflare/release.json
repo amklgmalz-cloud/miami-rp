@@ -1,8 +1,8 @@
 {
   "branding": {
     "serverName": "ميامي ار بي",
-    "serverHost": "127.0.0.1",
-    "serverPort": 8080,
+    "serverHost": "miami-rp.amklgmalz.workers.dev",
+    "serverPort": 443,
     "discordUrl": "https://discord.gg/pQWK9BeSw",
     "websiteUrl": "https://discord.gg/pQWK9BeSw",
     "supportUrl": "https://discord.gg/pQWK9BeSw",
@@ -11,20 +11,20 @@
     "homeBgUrl": null
   },
   "version": {
-    "version": "1.0.4-mylife-3d",
+    "version": "1.0.6-mylife-v22",
     "releaseType": "mandatory",
-    "titleAr": "تحديث إجباري — عالم MyLife v16 ثلاثي الأبعاد داخل اللانشر",
-    "titleEn": "Mandatory Update — Playable 3D MyLife v16 World",
-    "notesAr": "تم حذف خريطة النقاط القديمة واستبدالها بعالم ثلاثي الأبعاد حقيقي (OpenGL ES) لمدينة MyLife v16 مع حركة 360 درجة وكاميرا وقيادة 5 سيارات، بالإضافة إلى تجهيز استضافة ويب احتياطية على GitHub Pages.",
-    "notesEn": "Replaced the old 2D dot map with a playable native OpenGL ES 3D MyLife v16 city with 360° movement, orbit camera, 5 driveable cars, and GitHub Pages WebGL backup hosting.",
+    "titleAr": "تحديث إجباري — تركيب لعبة MyLife v22 الجديدة بالكامل",
+    "titleEn": "Mandatory Update — MyLife v22 Real Game Integrated",
+    "notesAr": "تم التحديث من v16 إلى v22: ملعب ميامي بكورة قابلة للركل، ملاهي ميامي بعجلة دوّارة، شاطئ ميامي مع الصيد، جرافيك سماء ACES ومباني لامعة، هدية يومية 200، دعم سيرفر مستقل حتى 64 لاعب، وهوست سحابي 50 لاعب مع تحكم من الأدمن.",
+    "notesEn": "Upgraded from v16 to v22: Miami Soccer Pitch with kickable ball, spinning Ferris Wheel park, Miami Beach fishing, ACES procedural sky & shiny buildings, daily 200 reward, 64-player dedicated server support, and live 50-player admin-controlled cloud host.",
     "minAppVersion": "1.0.0"
   },
   "gameUpdate": {
-    "version": 16,
+    "version": 22,
     "link": "",
     "webUrl": "",
     "releaseType": "mandatory",
-    "notes": "الإصدار الأساسي MyLife v16 — جاهز لرابط تحديث APK ورابط نسخة الويب الاحتياطية على GitHub Pages."
+    "notes": "تحديث MyLife v22 — الملعب والملاهي والشاطئ والصيد والجرافيك الجديد."
   },
   "replaceManifestFiles": true,
   "bundledFiles": [
@@ -38,11 +38,11 @@
   "externalLinks": [],
   "news": [
     {
-      "id": "mylife-v16-integrated",
-      "titleAr": "تركيب لعبة MyLife v16 الحقيقية",
-      "titleEn": "MyLife v16 Real Game Integrated",
-      "bodyAr": "تم ربط لعبة MyLife v16 (Godot 4.4) بنظام التحديث الإجباري التلقائي عبر Cloudflare Worker، ومزامنة الوظائف العشرين والسيارات والعصابات والمتاجر والمنازل داخل اللانشر.",
-      "bodyEn": "MyLife v16 (Godot 4.4) is now wired into the Cloudflare Worker forced-update system with the real 20 jobs, cars, gangs, businesses, and houses synced to the launcher.",
+      "id": "mylife-v22-integrated",
+      "titleAr": "تركيب تحديث MyLife v22 الجديد",
+      "titleEn": "MyLife v22 Update Integrated",
+      "bodyAr": "تم تحديث اللعبة بالكامل إلى v22 وإضافة ملعب ميامي، ملاهي ميامي بالعجلة الدوّارة، شاطئ ميامي مع الصيد، هدية يومية 200، وتحسينات الجرافيك والتحكم داخل اللانشر.",
+      "bodyEn": "Updated the game to v22 with Miami Pitch, spinning Ferris Wheel, Miami Beach fishing, daily reward, and upgraded graphics and controls inside the launcher.",
       "category": "update",
       "pinned": true
     }

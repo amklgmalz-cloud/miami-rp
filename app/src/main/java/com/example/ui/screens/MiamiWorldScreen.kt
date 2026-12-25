@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,6 +83,9 @@ import com.example.data.MiamiRpCatalog
 import com.example.game3d.HudSnapshot
 import com.example.game3d.MyLife3DRenderer
 import com.example.game3d.MyLifeWorldEngine
+import com.example.game3d.RemotePlayerRenderState
+import com.example.network.CloudHostClient
+import com.example.network.CloudHostResult
 import com.example.ui.components.CircleGlassIconButton
 import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.BrandOrangeMid
@@ -93,14 +97,22 @@ import com.example.ui.theme.StatusWarningAmber
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.LauncherUiState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlin.math.hypot
 
 private const val GODOT_PACKAGE_NAME = "com.miamirp.mobile"
+
+private enum class HostConnState { CONNECTING, ONLINE, OFFLINE, FULL, UNREACHABLE }
 
 @Composable
 fun MiamiWorldScreen(
@@ -113,9 +125,19 @@ fun MiamiWorldScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val engine = remember { MyLifeWorldEngine() }
+    val playerId = remember { "p_${UUID.randomUUID().toString().replace("-", "").take(12)}" }
+    val apiBase = remember(state.preferences.apiBaseUrl) {
+        state.preferences.apiBaseUrl.ifBlank { LauncherConfig.DEFAULT_API_BASE_URL }.trimEnd('/')
+    }
     var hud by remember { mutableStateOf(engine.snapshot()) }
     var showWebBackup by remember { mutableStateOf(false) }
     var webGameUrl by remember { mutableStateOf<String?>(null) }
+    var hostState by remember { mutableStateOf(HostConnState.CONNECTING) }
+    var hostPlayers by remember { mutableIntStateOf(0) }
+    var hostMaxPlayers by remember { mutableIntStateOf(LauncherConfig.DEFAULT_MAX_PLAYERS) }
+    var hostMessage by remember { mutableStateOf<String?>(null) }
+    var offlineRoamAllowed by remember { mutableStateOf(false) }
+    var reconnectTick by remember { mutableIntStateOf(0) }
 
     val hasGodotApkInstalled = remember(context) {
         isPackageInstalled(context, GODOT_PACKAGE_NAME)
@@ -155,6 +177,100 @@ fun MiamiWorldScreen(
     // Optional check for hosted Godot Web backup URL from Worker /api/v1/game-update
     LaunchedEffect(Unit) {
         webGameUrl = fetchSafeWebGameUrl()
+    }
+
+    // Live 50-player cloud host join + heartbeat position sync + auto-disconnect if host turns OFF
+    LaunchedEffect(apiBase, playerId, state.preferences.playerName, reconnectTick) {
+        hostState = HostConnState.CONNECTING
+        var joined = false
+        while (isActive) {
+            val result = if (!joined) {
+                CloudHostClient.join(
+                    baseUrl = apiBase,
+                    playerId = playerId,
+                    name = state.preferences.playerName,
+                    x = engine.playerX,
+                    y = engine.playerY,
+                    z = engine.playerZ,
+                    yaw = engine.playerYaw,
+                    shirt = engine.shirtIndex,
+                    carIndex = engine.ridingCarIndex,
+                )
+            } else {
+                CloudHostClient.heartbeat(
+                    baseUrl = apiBase,
+                    playerId = playerId,
+                    name = state.preferences.playerName,
+                    x = engine.playerX,
+                    y = engine.playerY,
+                    z = engine.playerZ,
+                    yaw = engine.playerYaw,
+                    shirt = engine.shirtIndex,
+                    carIndex = engine.ridingCarIndex,
+                )
+            }
+
+            when (result) {
+                is CloudHostResult.Connected -> {
+                    joined = true
+                    hostState = HostConnState.ONLINE
+                    hostPlayers = result.players
+                    hostMaxPlayers = result.maxPlayers
+                    hostMessage = null
+                    offlineRoamAllowed = false
+                    engine.remotePlayers = result.others.map {
+                        RemotePlayerRenderState(
+                            playerId = it.playerId,
+                            name = it.name,
+                            x = it.x,
+                            y = it.y,
+                            z = it.z,
+                            yaw = it.yaw,
+                            shirtIndex = it.shirt,
+                            carIndex = it.carIndex,
+                        )
+                    }
+                    delay(3500L)
+                }
+
+                is CloudHostResult.HostOffline -> {
+                    joined = false
+                    hostState = HostConnState.OFFLINE
+                    hostPlayers = 0
+                    hostMaxPlayers = result.maxPlayers
+                    hostMessage = result.message
+                    engine.remotePlayers = emptyList()
+                    delay(5000L)
+                }
+
+                is CloudHostResult.ServerFull -> {
+                    joined = false
+                    hostState = HostConnState.FULL
+                    hostPlayers = result.players
+                    hostMaxPlayers = result.maxPlayers
+                    hostMessage = result.message
+                    engine.remotePlayers = emptyList()
+                    delay(5000L)
+                }
+
+                is CloudHostResult.Unreachable -> {
+                    joined = false
+                    hostState = HostConnState.UNREACHABLE
+                    hostMessage = result.message
+                    engine.remotePlayers = emptyList()
+                    delay(6000L)
+                }
+            }
+        }
+    }
+
+    // Best-effort leave when player exits the 3D world so count drops immediately
+    DisposableEffect(apiBase, playerId) {
+        onDispose {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                CloudHostClient.leave(apiBase, playerId)
+            }
+        }
     }
 
     BackHandler {
@@ -279,16 +395,83 @@ fun MiamiWorldScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = LauncherObsidian.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.45f)),
+                        color = LauncherObsidian.copy(alpha = 0.82f),
+                        border = BorderStroke(
+                            1.dp,
+                            when (hostState) {
+                                HostConnState.ONLINE -> AccentEmerald.copy(alpha = 0.7f)
+                                HostConnState.OFFLINE, HostConnState.FULL -> StatusOfflineRed.copy(alpha = 0.75f)
+                                else -> StatusWarningAmber.copy(alpha = 0.6f)
+                            },
+                        ),
                     ) {
-                        Text(
-                            text = if (strings.isArabic) "معاينة 3D • MyLife v16" else "3D Preview • MyLife v16",
-                            fontFamily = ChakraPetchFontFamily,
-                            fontSize = 10.sp,
-                            color = TextPrimary,
+                        Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (hostState) {
+                                            HostConnState.ONLINE -> AccentEmerald
+                                            HostConnState.OFFLINE, HostConnState.FULL -> StatusOfflineRed
+                                            else -> StatusWarningAmber
+                                        },
+                                    ),
+                            )
+                            Text(
+                                text = when (hostState) {
+                                    HostConnState.ONLINE -> if (strings.isArabic) "متصل • $hostPlayers/$hostMaxPlayers" else "Online • $hostPlayers/$hostMaxPlayers"
+                                    HostConnState.OFFLINE -> if (strings.isArabic) "الهوست مغلق • 0/$hostMaxPlayers" else "Host OFF • 0/$hostMaxPlayers"
+                                    HostConnState.FULL -> if (strings.isArabic) "ممتلئ • $hostPlayers/$hostMaxPlayers" else "Full • $hostPlayers/$hostMaxPlayers"
+                                    HostConnState.CONNECTING -> if (strings.isArabic) "جارٍ الاتصال..." else "Connecting..."
+                                    HostConnState.UNREACHABLE -> if (strings.isArabic) "غير متصل" else "Unreachable"
+                                },
+                                fontFamily = ChakraPetchFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = TextPrimary,
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            Triple(if (strings.isArabic) "وسط" else "City", 0f to 18f, "warp_city"),
+                            Triple(if (strings.isArabic) "ملعب" else "Pitch", 100f to 36f, "warp_pitch"),
+                            Triple(if (strings.isArabic) "ملاهي" else "Ferris", -100f to 42f, "warp_ferris"),
+                            Triple(if (strings.isArabic) "شاطئ" else "Beach", 20f to 84f, "warp_beach"),
+                        ).forEach { (label, coords, tag) ->
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        engine.teleportTo(coords.first, coords.second)
+                                        hud = engine.snapshot()
+                                    }
+                                    .testTag(tag),
+                                shape = CircleShape,
+                                color = LauncherObsidian.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, LauncherGlassBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontFamily = ChakraPetchFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        color = TextPrimary,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -319,6 +502,7 @@ fun MiamiWorldScreen(
 
                 WorldMinimap(
                     hud = hud,
+                    remotePlayers = engine.remotePlayers,
                     modifier = Modifier.size(84.dp),
                 )
             }
@@ -417,6 +601,118 @@ fun MiamiWorldScreen(
                         testTag = "world_car_toggle_button",
                         onClick = { engine.toggleCar() },
                     )
+                }
+            }
+        }
+
+        // 4. Full-screen disconnect / server-full overlay when Admin closes host
+        if ((hostState == HostConnState.OFFLINE || hostState == HostConnState.FULL) && !offlineRoamAllowed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LauncherObsidian.copy(alpha = 0.84f))
+                    .clickable(enabled = false) {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = LauncherObsidian.copy(alpha = 0.96f),
+                    border = BorderStroke(1.5.dp, StatusOfflineRed.copy(alpha = 0.7f)),
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = if (hostState == HostConnState.FULL) {
+                                if (strings.isArabic) "السيرفر ممتلئ ($hostPlayers/$hostMaxPlayers)" else "Server Full ($hostPlayers/$hostMaxPlayers)"
+                            } else {
+                                if (strings.isArabic) "الهوست مغلق الآن" else "Host is Offline"
+                            },
+                            fontFamily = ChakraPetchFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            color = StatusOfflineRed,
+                        )
+                        Text(
+                            text = hostMessage ?: if (strings.isArabic) {
+                                "تم فصلك من السيرفر لأن الإدارة أغلقت الهوست مؤقتًا."
+                            } else {
+                                "You were disconnected because the host was turned off."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { reconnectTick += 1 }
+                                    .testTag("host_retry_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = BrandOrangeMid,
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (strings.isArabic) "إعادة المحاولة" else "Retry",
+                                        fontFamily = ChakraPetchFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Black,
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { offlineRoamAllowed = true }
+                                    .testTag("host_offline_roam_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.1f),
+                                border = BorderStroke(1.dp, LauncherGlassBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (strings.isArabic) "تجول أوفلاين" else "Free Roam",
+                                        fontFamily = ChakraPetchFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary,
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onBack)
+                                    .testTag("host_back_home_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, LauncherGlassBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (strings.isArabic) "الرئيسية" else "Home",
+                                        fontFamily = ChakraPetchFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -613,6 +909,7 @@ private fun QuickLaunchChip(
 @Composable
 private fun WorldMinimap(
     hud: HudSnapshot,
+    remotePlayers: List<RemotePlayerRenderState>,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -656,6 +953,14 @@ private fun WorldMinimap(
                 if (pt.x in 2f..(size.width - 2f) && pt.y in 2f..(size.height - 2f)) {
                     drawCircle(Color.White, radius = 3.5f, center = pt)
                     drawCircle(Color(0xFF000000 or car.colorRgb.toLong()), radius = 2.5f, center = pt)
+                }
+            }
+
+            // Other live connected players
+            for (rp in remotePlayers) {
+                val pt = toMini(rp.x, rp.z)
+                if (pt.x in 2f..(size.width - 2f) && pt.y in 2f..(size.height - 2f)) {
+                    drawCircle(AccentEmerald, radius = 4f, center = pt)
                 }
             }
 

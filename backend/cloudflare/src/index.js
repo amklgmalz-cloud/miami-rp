@@ -297,6 +297,8 @@ async function ensureSchemaUpgraded(env) {
       'CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, title_ar TEXT NOT NULL, title_en TEXT NOT NULL, body_ar TEXT NOT NULL, body_en TEXT NOT NULL, category TEXT NOT NULL, image_url TEXT, pinned INTEGER NOT NULL DEFAULT 0, published_at TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS telemetry (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, manifest_version TEXT NOT NULL, file_path TEXT, error_detail TEXT, app_version TEXT, created_at TEXT NOT NULL)',
       'CREATE TABLE IF NOT EXISTS gitops_state (id INTEGER PRIMARY KEY CHECK (id = 1), release_id TEXT NOT NULL, applied_at TEXT NOT NULL)',
+      "CREATE TABLE IF NOT EXISTS server_host_state (id INTEGER PRIMARY KEY CHECK (id = 1), online INTEGER NOT NULL DEFAULT 1, max_players INTEGER NOT NULL DEFAULT 50, motd TEXT NOT NULL DEFAULT 'مرحبا بك في ميامي ار بي', updated_at TEXT NOT NULL)",
+      'CREATE TABLE IF NOT EXISTS active_players (player_id TEXT PRIMARY KEY, name TEXT NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, z REAL NOT NULL DEFAULT 18, yaw REAL NOT NULL DEFAULT 0, shirt INTEGER NOT NULL DEFAULT 0, car_index INTEGER NOT NULL DEFAULT -1, last_seen INTEGER NOT NULL)',
     ];
     let allCreated = true;
     for (const sql of ddlStatements) {
@@ -330,9 +332,52 @@ async function ensureSchemaUpgraded(env) {
       allCreated = false;
       lastSchemaError = String(e?.message || e);
     }
+    try {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO server_host_state (id, online, max_players, motd, updated_at) VALUES (1, 1, 50, 'مرحبا بك في ميامي ار بي', ?)",
+      ).bind(new Date().toISOString()).run();
+    } catch (_) {}
     if (allCreated) schemaReady = true;
   }
   await ensureGitopsReleaseApplied(env);
+}
+
+const PLAYER_TTL_MS = 25000;
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+async function getHostSnapshot(env) {
+  const now = Date.now();
+  await env.DB.prepare('DELETE FROM active_players WHERE last_seen < ?').bind(now - PLAYER_TTL_MS).run();
+  const state = await env.DB.prepare('SELECT online, max_players, motd, updated_at FROM server_host_state WHERE id = 1').first();
+  const playersRes = await env.DB.prepare(
+    'SELECT player_id, name, x, y, z, yaw, shirt, car_index, last_seen FROM active_players ORDER BY last_seen DESC LIMIT 50',
+  ).all();
+  const list = playersRes.results || [];
+  const online = state ? Boolean(state.online) : true;
+  const maxPlayers = Math.min(50, Math.max(1, Number(state?.max_players || 50)));
+  const motd = String(state?.motd || 'مرحبا بك في ميامي ار بي');
+  return {
+    online,
+    maxPlayers,
+    motd,
+    players: online ? list.length : 0,
+    list: online ? list : [],
+    updatedAt: state?.updated_at || new Date().toISOString(),
+  };
+}
+
+function sanitizePlayerName(raw) {
+  const s = String(raw || '').trim().slice(0, 24);
+  return s || 'Player';
+}
+
+function sanitizePlayerId(raw) {
+  const s = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return s;
 }
 
 async function isAdminConfigured(env) {
@@ -479,7 +524,7 @@ export default {
           gitopsError: lastGitopsError,
           activeReleaseId: GITOPS_RELEASE.releaseId,
           releaseVersion: GITOPS_RELEASE.version.version,
-          gameVersionCode: GITOPS_RELEASE.gameUpdate?.version || 16,
+          gameVersionCode: GITOPS_RELEASE.gameUpdate?.version || 22,
           r2Connected: hasR2(env),
           storageMode: hasR2(env) ? 'R2+LINKS' : 'GITHUB_LINKS+D1',
           server: `${DEFAULT_BRANDING.serverHost}:${DEFAULT_BRANDING.serverPort}`,
@@ -498,7 +543,7 @@ export default {
         });
       }
       if (method === 'GET' && path === '/api/v1/game-update') {
-        const gu = GITOPS_RELEASE.gameUpdate || { version: 16, link: '', webUrl: '', releaseType: 'mandatory', notes: '' };
+        const gu = GITOPS_RELEASE.gameUpdate || { version: 22, link: '', webUrl: '', releaseType: 'mandatory', notes: '' };
         let link = isSafeHttpsUrl(gu.link) ? gu.link.trim() : '';
         const webUrl = isSafeHttpsUrl(gu.webUrl) ? gu.webUrl.trim() : '';
         if (!link && hasDb(env)) {
@@ -540,25 +585,136 @@ export default {
         });
       }
 
+      if (method === 'OPTIONS' && path.startsWith('/api/v1/server/')) {
+        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+
       if (method === 'GET' && path === '/api/v1/server/status') {
         let brand = DEFAULT_BRANDING;
+        let snap = { online: true, maxPlayers: 50, players: 0, motd: 'مرحبا بك في ميامي ار بي', updatedAt: new Date().toISOString() };
         if (hasDb(env)) {
           const row = await env.DB.prepare('SELECT server_name, server_host, server_port FROM branding WHERE id = 1').first();
           if (row) {
             brand = { serverName: row.server_name, serverHost: row.server_host, serverPort: row.server_port };
           }
+          snap = await getHostSnapshot(env);
         }
-        return json({
-          online: false,
-          serverName: brand.serverName,
-          host: brand.serverHost,
-          port: brand.serverPort,
-          players: 0,
-          maxPlayers: 0,
-          gamemode: '',
-          pingMs: null,
-          updatedAt: new Date().toISOString(),
-        });
+        return json(
+          {
+            online: snap.online,
+            serverName: brand.serverName,
+            host: brand.serverHost,
+            port: brand.serverPort,
+            players: snap.players,
+            maxPlayers: snap.maxPlayers,
+            motd: snap.motd,
+            gamemode: `MyLife v22 • ${snap.online ? 'ONLINE' : 'OFFLINE'}`,
+            pingMs: 1,
+            updatedAt: snap.updatedAt,
+          },
+          200,
+          CORS_HEADERS,
+        );
+      }
+
+      if (method === 'POST' && (path === '/api/v1/server/join' || path === '/api/v1/server/heartbeat')) {
+        if (!hasDb(env)) {
+          return json({ ok: false, error: 'DB_UNAVAILABLE', message: 'قاعدة البيانات غير متصلة' }, 503, CORS_HEADERS);
+        }
+        const body = await request.json().catch(() => ({}));
+        const playerId = sanitizePlayerId(body.playerId);
+        if (!playerId) {
+          return json({ ok: false, error: 'INVALID_PLAYER_ID', message: 'معرّف اللاعب غير صالح' }, 400, CORS_HEADERS);
+        }
+        const snap = await getHostSnapshot(env);
+        if (!snap.online) {
+          return json(
+            {
+              ok: false,
+              online: false,
+              error: 'HOST_OFFLINE',
+              players: 0,
+              maxPlayers: snap.maxPlayers,
+              message: 'الهوست مغلق الآن — انتظر تشغيل السيرفر من الإدارة',
+            },
+            403,
+            CORS_HEADERS,
+          );
+        }
+        const alreadyIn = snap.list.some((p) => p.player_id === playerId);
+        if (!alreadyIn && snap.players >= snap.maxPlayers) {
+          return json(
+            {
+              ok: false,
+              online: true,
+              error: 'SERVER_FULL',
+              players: snap.players,
+              maxPlayers: snap.maxPlayers,
+              message: `السيرفر ممتلئ (${snap.players}/${snap.maxPlayers})`,
+            },
+            409,
+            CORS_HEADERS,
+          );
+        }
+        const name = sanitizePlayerName(body.name);
+        const x = Number.isFinite(Number(body.x)) ? Number(body.x) : 0;
+        const y = Number.isFinite(Number(body.y)) ? Math.max(-5, Math.min(80, Number(body.y))) : 0;
+        const z = Number.isFinite(Number(body.z)) ? Number(body.z) : 18;
+        const yaw = Number.isFinite(Number(body.yaw)) ? Number(body.yaw) : 0;
+        const shirt = Math.max(0, Math.min(20, Math.trunc(Number(body.shirt || 0))));
+        const carIndex = Math.max(-1, Math.min(10, Math.trunc(Number(body.carIndex ?? -1))));
+        const now = Date.now();
+        await env.DB.prepare(`
+          INSERT INTO active_players (player_id, name, x, y, z, yaw, shirt, car_index, last_seen)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(player_id) DO UPDATE SET
+            name = excluded.name,
+            x = excluded.x,
+            y = excluded.y,
+            z = excluded.z,
+            yaw = excluded.yaw,
+            shirt = excluded.shirt,
+            car_index = excluded.car_index,
+            last_seen = excluded.last_seen
+        `).bind(playerId, name, x, y, z, yaw, shirt, carIndex, now).run();
+
+        const updated = await getHostSnapshot(env);
+        const others = updated.list
+          .filter((p) => p.player_id !== playerId)
+          .map((p) => ({
+            playerId: p.player_id,
+            name: p.name,
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            yaw: p.yaw,
+            shirt: p.shirt,
+            carIndex: p.car_index,
+          }));
+
+        return json(
+          {
+            ok: true,
+            online: true,
+            players: updated.players,
+            maxPlayers: updated.maxPlayers,
+            motd: updated.motd,
+            others,
+          },
+          200,
+          CORS_HEADERS,
+        );
+      }
+
+      if (method === 'POST' && path === '/api/v1/server/leave') {
+        if (!hasDb(env)) return json({ ok: true }, 200, CORS_HEADERS);
+        const body = await request.json().catch(() => ({}));
+        const playerId = sanitizePlayerId(body.playerId);
+        if (playerId) {
+          await env.DB.prepare('DELETE FROM active_players WHERE player_id = ?').bind(playerId).run();
+        }
+        const updated = await getHostSnapshot(env);
+        return json({ ok: true, players: updated.players, maxPlayers: updated.maxPlayers }, 200, CORS_HEADERS);
       }
 
       if (method === 'GET' && path === '/api/v1/manifest') {
@@ -864,6 +1020,32 @@ export default {
           return json(res.results || []);
         }
 
+        if (method === 'GET' && path === '/api/admin/host') {
+          const snap = await getHostSnapshot(env);
+          return json(snap);
+        }
+
+        if (method === 'PUT' && path === '/api/admin/host') {
+          const body = await request.json().catch(() => ({}));
+          const online = Boolean(body.online) ? 1 : 0;
+          const maxPlayers = Math.min(50, Math.max(1, Math.trunc(Number(body.maxPlayers || 50))));
+          const motd = String(body.motd || 'مرحبا بك في ميامي ار بي').slice(0, 120);
+          await env.DB.prepare(`
+            INSERT INTO server_host_state (id, online, max_players, motd, updated_at)
+            VALUES (1, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              online = excluded.online,
+              max_players = excluded.max_players,
+              motd = excluded.motd,
+              updated_at = excluded.updated_at
+          `).bind(online, maxPlayers, motd, new Date().toISOString()).run();
+          if (!online) {
+            await env.DB.prepare('DELETE FROM active_players').run();
+          }
+          const snap = await getHostSnapshot(env);
+          return json({ ok: true, ...snap });
+        }
+
         if (method === 'DELETE' && path === '/api/admin/versions') {
           const body = await request.json().catch(() => ({}));
           const version = String(body.version || '').trim();
@@ -1041,6 +1223,26 @@ const ADMIN_HTML = `<!doctype html>
     <div id="authMsg"></div>
   </div>
   <div id="dash" class="hidden">
+    <div class="card" style="border-color:rgba(47,224,125,0.4)">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <h2 style="margin:0">🎮 التحكم المباشر في الهوست (50 لاعب)</h2>
+        <div>
+          <span id="hostStateBadge" class="badge">...</span>
+          <span id="hostCountBadge" class="badge">0 / 50</span>
+        </div>
+      </div>
+      <div class="row">
+        <label>الحد الأقصى للاعبين (حتى 50)<input id="hMax" type="number" min="1" max="50" value="50"/></label>
+        <label>رسالة الترحيب<input id="hMotd" value="مرحبا بك في ميامي ار بي"/></label>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
+        <button id="hostOnBtn" style="background:linear-gradient(90deg,#16a34a,#2fe07d);color:#041a0d">تشغيل الهوست</button>
+        <button id="hostOffBtn" style="background:linear-gradient(90deg,#dc2626,#ff5757);color:#fff">إيقاف الهوست (فصل الجميع)</button>
+        <button id="hostRefreshBtn" class="secondary">تحديث العدد</button>
+      </div>
+      <div id="hostMsg"></div>
+      <table id="playersTbl"><thead><tr><th>اللاعب</th><th>الموقع (X, Z)</th><th>المعرف</th></tr></thead><tbody></tbody></table>
+    </div>
     <div class="card">
       <h2>إعدادات السيرفر والواجهة</h2>
       <div class="row">
@@ -1169,6 +1371,7 @@ const ADMIN_HTML = `<!doctype html>
     $('bName').value=b.serverName; $('bHost').value=b.serverHost; $('bPort').value=b.serverPort;
     $('bDiscord').value=b.discordUrl; $('bLogo').value=b.logoUrl||''; $('bVer').value=b.latestManifestVersion;
     if ($('serverBadge')) $('serverBadge').textContent = b.serverHost + ':' + b.serverPort;
+    await loadHost();
     const files = await (await fetch('/api/admin/files', { headers:hdr() })).json();
     const tb = $('filesTbl').querySelector('tbody'); tb.innerHTML='';
     files.forEach(f => {
@@ -1208,6 +1411,36 @@ const ADMIN_HTML = `<!doctype html>
       vtb.appendChild(tr);
     });
   }
+  async function loadHost() {
+    const r = await fetch('/api/admin/host', { headers:hdr(), cache:'no-store' });
+    if (!r.ok) return;
+    const h = await r.json();
+    $('hostStateBadge').textContent = h.online ? 'الهوست شغال ✅' : 'الهوست مغلق ⛔';
+    $('hostStateBadge').style.color = h.online ? 'var(--green)' : 'var(--red)';
+    $('hostCountBadge').textContent = h.players + ' / ' + h.maxPlayers + ' لاعب';
+    $('hMax').value = h.maxPlayers;
+    $('hMotd').value = h.motd || '';
+    const ptb = $('playersTbl').querySelector('tbody'); ptb.innerHTML = '';
+    (h.list || []).forEach(p => {
+      const tr = document.createElement('tr');
+      [p.name, Math.round(p.x) + ', ' + Math.round(p.z), p.player_id].forEach(val => {
+        const td = document.createElement('td'); td.textContent = val; tr.appendChild(td);
+      });
+      ptb.appendChild(tr);
+    });
+  }
+  async function setHostOnline(online) {
+    const r = await fetch('/api/admin/host', {
+      method:'PUT', headers:hdr({'Content-Type':'application/json'}),
+      body:JSON.stringify({ online, maxPlayers: Number($('hMax').value || 50), motd: $('hMotd').value })
+    });
+    const d = await r.json();
+    msg('hostMsg', r.ok ? (online ? 'تم تشغيل الهوست! السيرفر يستقبل حتى ' + d.maxPlayers + ' لاعب' : 'تم إيقاف الهوست وفصل جميع اللاعبين') : (d.error || 'خطأ'), r.ok);
+    if (r.ok) loadHost();
+  }
+  $('hostOnBtn').onclick = () => setHostOnline(true);
+  $('hostOffBtn').onclick = () => setHostOnline(false);
+  $('hostRefreshBtn').onclick = () => loadHost();
   $('saveBrandBtn').onclick = async () => {
     const r = await fetch('/api/admin/branding', {
       method:'PUT', headers:hdr({'Content-Type':'application/json'}),
