@@ -219,9 +219,11 @@ function main() {
 
   const gu = release.gameUpdate || {};
   assertHttps(gu.link, 'gameUpdate.link');
+  assertHttps(gu.webUrl, 'gameUpdate.webUrl');
   const gameUpdateObj = {
     version: Math.max(1, Number(gu.version || 16)),
     link: gu.link ? String(gu.link).trim() : '',
+    webUrl: gu.webUrl ? String(gu.webUrl).trim() : '',
     releaseType: ['mandatory', 'optional', 'urgent'].includes(gu.releaseType) ? gu.releaseType : releaseType,
     notes: String(gu.notes || ''),
   };

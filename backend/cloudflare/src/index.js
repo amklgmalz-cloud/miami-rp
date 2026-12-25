@@ -487,9 +487,20 @@ export default {
       }
 
       // ---------- Godot Game Forced-Update Endpoint (MyLife-v16 UPDATE_URL) ----------
+      if (method === 'OPTIONS' && path === '/api/v1/game-update') {
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type',
+          },
+        });
+      }
       if (method === 'GET' && path === '/api/v1/game-update') {
-        const gu = GITOPS_RELEASE.gameUpdate || { version: 16, link: '', releaseType: 'mandatory', notes: '' };
+        const gu = GITOPS_RELEASE.gameUpdate || { version: 16, link: '', webUrl: '', releaseType: 'mandatory', notes: '' };
         let link = isSafeHttpsUrl(gu.link) ? gu.link.trim() : '';
+        const webUrl = isSafeHttpsUrl(gu.webUrl) ? gu.webUrl.trim() : '';
         if (!link && hasDb(env)) {
           const apkRow = await env.DB.prepare(
             "SELECT external_url FROM manifest_files WHERE file_type = 'APK' AND external_url IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
@@ -498,12 +509,17 @@ export default {
             link = apkRow.external_url.trim();
           }
         }
-        return json({
-          version: Number(gu.version || 16),
-          link,
-          releaseType: gu.releaseType || 'mandatory',
-          notes: gu.notes || '',
-        });
+        return json(
+          {
+            version: Number(gu.version || 16),
+            link,
+            webUrl,
+            releaseType: gu.releaseType || 'mandatory',
+            notes: gu.notes || '',
+          },
+          200,
+          { 'Access-Control-Allow-Origin': '*' },
+        );
       }
 
       // ---------- Public LauncherAPI v1 ----------

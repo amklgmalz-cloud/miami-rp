@@ -1098,6 +1098,10 @@ func host():
 	if my_name == "":
 		menu_msg.text = "اكتب اسمك الأول"
 		return
+	if OS.has_feature("web"):
+		start_game()
+		add_line("نسخة الويب الاحتياطية: تجول فردي — اللعب الجماعي ENet متاح على APK")
+		return
 	var peer = ENetMultiplayerPeer.new()
 	if peer.create_server(PORT, 16) != OK:
 		menu_msg.text = "مقدرتش أفتح السيرفر"
@@ -1120,6 +1124,9 @@ func host():
 	store()
 
 func connect_to():
+	if OS.has_feature("web"):
+		menu_msg.text = "اللعب الجماعي ENet متاح على APK — اضغط إنشاء سيرفر للتجول فرديًا هنا"
+		return
 	my_name = name_edit.text.strip_edges().left(16)
 	my_pass = pass_edit.text
 	if my_pass.length() < 3:

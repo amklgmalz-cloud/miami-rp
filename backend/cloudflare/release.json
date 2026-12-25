@@ -11,19 +11,20 @@
     "homeBgUrl": null
   },
   "version": {
-    "version": "1.0.3-mylife-v16",
+    "version": "1.0.4-mylife-3d",
     "releaseType": "mandatory",
-    "titleAr": "تحديث إجباري — دمج لعبة MyLife v16 الحقيقية",
-    "titleEn": "Mandatory Update — MyLife v16 Real Game Integrated",
-    "notesAr": "تم دمج لعبة Godot 4.4 الحقيقية (MyLife v16) من المستودع وتحديث بيانات اللانشر بالكامل: 20 وظيفة، 5 سيارات، 6 عصابات/جهات، 4 متاجر، 4 منازل، 5 أطعمة، 5 قبعات، و5 حيوانات أليفة.",
-    "notesEn": "Integrated the real MyLife v16 Godot 4.4 game and synced full catalog: 20 jobs, 5 cars, 6 gangs/factions, 4 businesses, 4 houses, 5 foods, 5 hats, and 5 pets.",
+    "titleAr": "تحديث إجباري — عالم MyLife v16 ثلاثي الأبعاد داخل اللانشر",
+    "titleEn": "Mandatory Update — Playable 3D MyLife v16 World",
+    "notesAr": "تم حذف خريطة النقاط القديمة واستبدالها بعالم ثلاثي الأبعاد حقيقي (OpenGL ES) لمدينة MyLife v16 مع حركة 360 درجة وكاميرا وقيادة 5 سيارات، بالإضافة إلى تجهيز استضافة ويب احتياطية على GitHub Pages.",
+    "notesEn": "Replaced the old 2D dot map with a playable native OpenGL ES 3D MyLife v16 city with 360° movement, orbit camera, 5 driveable cars, and GitHub Pages WebGL backup hosting.",
     "minAppVersion": "1.0.0"
   },
   "gameUpdate": {
     "version": 16,
     "link": "",
+    "webUrl": "",
     "releaseType": "mandatory",
-    "notes": "الإصدار الأساسي MyLife v16 — جاهز لرفع روابط تحديثات v17+ عبر release.json."
+    "notes": "الإصدار الأساسي MyLife v16 — جاهز لرابط تحديث APK ورابط نسخة الويب الاحتياطية على GitHub Pages."
   },
   "replaceManifestFiles": true,
   "bundledFiles": [

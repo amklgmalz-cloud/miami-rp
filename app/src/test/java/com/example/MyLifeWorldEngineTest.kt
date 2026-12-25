@@ -1,0 +1,79 @@
+package com.example
+
+import com.example.game3d.MyLifeWorldEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class MyLifeWorldEngineTest {
+
+    @Test
+    fun walkingForwardMovesNegativeZ() {
+        val engine = MyLifeWorldEngine()
+        val startZ = engine.playerZ
+        repeat(20) { engine.step(0.05f, 0f, 1f) }
+        assertTrue("Expected player to move forward along -Z", engine.playerZ < startZ - 3f)
+        assertTrue("Expected player marked moving", engine.isMoving)
+    }
+
+    @Test
+    fun jumpAndGravityReturnPlayerToGround() {
+        val engine = MyLifeWorldEngine()
+        engine.triggerJump()
+        assertFalse(engine.onFloor)
+        engine.step(0.05f, 0f, 0f)
+        assertTrue("Expected player to rise above ground", engine.playerY > 0.2f)
+        repeat(40) { engine.step(0.05f, 0f, 0f) }
+        assertEquals(0f, engine.playerY, 0.001f)
+        assertTrue(engine.onFloor)
+    }
+
+    @Test
+    fun playerCannotPassThroughCentralShopCollider() {
+        val engine = MyLifeWorldEngine()
+        // Central shop is centered at (10, z=14) with 6x6 footprint -> x in [7, 13], z in [11, 17]
+        engine.playerX = 6.0f
+        engine.playerZ = 14.0f
+        engine.camYaw = (-Math.PI / 2).toFloat() // forward = +X
+        repeat(40) { engine.step(0.05f, 0f, 1f) }
+        assertTrue("Expected player stopped outside shop x=7.0, got ${engine.playerX}", engine.playerX < 7.0f)
+    }
+
+    @Test
+    fun enterDriveAndExitParkedCar() {
+        val engine = MyLifeWorldEngine()
+        // Move next to red Fiat at (2.4, 10)
+        engine.playerX = 2.4f
+        engine.playerZ = 11.5f
+        assertTrue("Expected to enter nearby Fiat", engine.toggleCar())
+        assertEquals(0, engine.ridingCarIndex)
+
+        val startZ = engine.playerZ
+        val startFuel = engine.fuel
+        repeat(30) { engine.step(0.05f, 0f, 1f) }
+        assertTrue("Expected car to drive forward", engine.playerZ < startZ - 5f)
+        assertTrue("Expected fuel consumed", engine.fuel < startFuel)
+
+        assertTrue("Expected to exit car", engine.toggleCar())
+        assertEquals(-1, engine.ridingCarIndex)
+    }
+
+    @Test
+    fun cycleShirtWrapsAroundAllColors() {
+        val engine = MyLifeWorldEngine()
+        val count = MyLifeWorldEngine.SHIRT_COLORS.size
+        repeat(count) { engine.cycleShirt() }
+        assertEquals(0, engine.shirtIndex)
+    }
+
+    @Test
+    fun worldHasDeterministicTowersAndCars() {
+        val e1 = MyLifeWorldEngine()
+        val e2 = MyLifeWorldEngine()
+        assertEquals(5, e1.parkedCars.size)
+        assertEquals(e1.staticBoxes.size, e2.staticBoxes.size)
+        assertTrue("Expected rich city geometry", e1.staticBoxes.size > 200)
+    }
+}

@@ -1,25 +1,25 @@
 package com.example.ui.screens
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.opengl.GLSurfaceView
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,35 +28,31 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,47 +60,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.core.FormatUtils
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.core.LauncherConfig
 import com.example.core.LauncherStrings
-import com.example.data.DistrictInfo
 import com.example.data.MiamiRpCatalog
+import com.example.game3d.HudSnapshot
+import com.example.game3d.MyLife3DRenderer
+import com.example.game3d.MyLifeWorldEngine
 import com.example.ui.components.CircleGlassIconButton
-import com.example.ui.components.GlassCard
 import com.example.ui.theme.AccentEmerald
-import com.example.ui.theme.AccentLime
 import com.example.ui.theme.BrandOrangeMid
 import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.LauncherGlassBorder
-import com.example.ui.theme.LauncherGlassElevated
 import com.example.ui.theme.LauncherObsidian
 import com.example.ui.theme.StatusOfflineRed
 import com.example.ui.theme.StatusWarningAmber
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.LauncherUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.hypot
 
-private enum class WorldPanelTab(val labelAr: String, val labelEn: String) {
-    DISTRICTS("المناطق", "Districts"),
-    JOBS("الوظائف", "Jobs"),
-    VEHICLES("المركبات", "Vehicles"),
-    PROPERTIES("العقارات", "Properties"),
-    SHOP("المتجر", "Shop"),
-    FACTIONS("القطاعات", "Factions"),
-}
-
-private const val WORLD_MIN = -340f
-private const val WORLD_MAX = 340f
+private const val GODOT_PACKAGE_NAME = "com.miamirp.mobile"
 
 @Composable
 fun MiamiWorldScreen(
@@ -113,68 +109,103 @@ fun MiamiWorldScreen(
     strings: LauncherStrings,
     onBack: () -> Unit,
 ) {
-    BackHandler { onBack() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var playerX by remember { mutableFloatStateOf(0f) }
-    var playerZ by remember { mutableFloatStateOf(0f) }
-    var activeTab by remember { mutableStateOf(WorldPanelTab.DISTRICTS) }
-    var showPanel by remember { mutableStateOf(true) }
+    val engine = remember { MyLifeWorldEngine() }
+    var hud by remember { mutableStateOf(engine.snapshot()) }
+    var showWebBackup by remember { mutableStateOf(false) }
+    var webGameUrl by remember { mutableStateOf<String?>(null) }
 
-    val nearestDistrict = remember(playerX, playerZ, catalog) {
-        catalog.nearestDistrict(playerX, playerZ)
+    val hasGodotApkInstalled = remember(context) {
+        isPackageInstalled(context, GODOT_PACKAGE_NAME)
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "player_pulse")
-    val pulseRadius by pulseTransition.animateFloat(
-        initialValue = 12f,
-        targetValue = 28f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Restart),
-        label = "pulse_radius",
-    )
-
-    val serverHost = state.branding?.serverHost ?: state.preferences.serverHost
-    val serverPort = state.branding?.serverPort ?: state.preferences.serverPort
-    val isServerOnline = state.serverStatus.online
-
-    fun movePlayer(dx: Float, dz: Float) {
-        playerX = (playerX + dx).coerceIn(WORLD_MIN, WORLD_MAX)
-        playerZ = (playerZ + dz).coerceIn(WORLD_MIN, WORLD_MAX)
+    val glRenderer = remember(engine) {
+        MyLife3DRenderer(engine) { snapshot ->
+            hud = snapshot
+        }
+    }
+    val glView = remember {
+        GLSurfaceView(context).apply {
+            setEGLContextClientVersion(2)
+            preserveEGLContextOnPause = true
+            setRenderer(glRenderer)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(0xFF060B15), Color(0xFF0D172B), Color(0xFF071A2C)),
-                ),
-            )
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        // 1. Full-screen Interactive MIAMI RP District Map (Canvas)
-        MiamiCityMapCanvas(
-            districts = catalog.districts,
-            playerX = playerX,
-            playerZ = playerZ,
-            pulseRadius = pulseRadius,
-            nearestDistrictCode = nearestDistrict?.code,
-            onMapTap = { wx, wz ->
-                playerX = wx.coerceIn(WORLD_MIN, WORLD_MAX)
-                playerZ = wz.coerceIn(WORLD_MIN, WORLD_MAX)
-            },
+    // Lifecycle-aware OpenGL pause/resume
+    DisposableEffect(lifecycleOwner, glView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glView.onResume()
+                Lifecycle.Event.ON_PAUSE -> glView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        glView.onResume()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            glView.onPause()
+        }
+    }
+
+    // Optional check for hosted Godot Web backup URL from Worker /api/v1/game-update
+    LaunchedEffect(Unit) {
+        webGameUrl = fetchSafeWebGameUrl()
+    }
+
+    BackHandler {
+        if (showWebBackup) {
+            showWebBackup = false
+        } else {
+            onBack()
+        }
+    }
+
+    if (showWebBackup && webGameUrl != null) {
+        GodotWebBackupOverlay(
+            url = webGameUrl!!,
+            strings = strings,
+            onClose = { showWebBackup = false },
+        )
+        return
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF7EC4F5))) {
+        // 1. Hardware-accelerated OpenGL ES 2.0 3D MyLife-v16 world
+        AndroidView(
+            factory = { glView },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 2. Top Compact HUD
-        Row(
+        // 2. Touch-drag camera orbit surface (right side / open screen area)
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .pointerInput(engine) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        engine.rotateCamera(
+                            deltaYawRad = -dragAmount.x * 0.0055f,
+                            deltaPitchRad = dragAmount.y * 0.0042f,
+                        )
+                    }
+                },
+        )
+
+        // 3. Safe-area HUD & ergonomic touch controls overlay
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
+            // Top Left: Back + Player Status Bar
             Row(
+                modifier = Modifier.align(Alignment.TopStart),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -184,13 +215,14 @@ fun MiamiWorldScreen(
                     onClick = onBack,
                     testTag = "world_back_button",
                 )
+
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = LauncherObsidian.copy(alpha = 0.88f),
+                    color = LauncherObsidian.copy(alpha = 0.78f),
                     border = BorderStroke(1.dp, LauncherGlassBorder),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -199,466 +231,523 @@ fun MiamiWorldScreen(
                                 text = state.preferences.playerName,
                                 fontFamily = ChakraPetchFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 color = TextPrimary,
                             )
                             Text(
-                                text = nearestDistrict?.let { if (strings.isArabic) it.nameAr else it.nameEn }
-                                    ?: "Downtown",
+                                text = if (strings.isArabic) hud.landmarkNameAr else hud.landmarkNameEn,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrandOrangeMid,
                             )
                         }
-                        StatPill(icon = Icons.Rounded.Payments, value = FormatUtils.formatCurrency(catalog.startingCash), color = AccentEmerald)
-                        StatPill(icon = Icons.Rounded.AccountBalance, value = FormatUtils.formatCurrency(catalog.startingBank), color = AccentLime)
+
+                        HudStatChip(
+                            icon = Icons.Rounded.Payments,
+                            text = "$${hud.cash}",
+                            tint = AccentEmerald,
+                        )
+                        HudStatChip(
+                            icon = Icons.Rounded.Favorite,
+                            text = "${hud.health}%",
+                            tint = StatusOfflineRed,
+                        )
+                        HudStatChip(
+                            icon = Icons.Rounded.LocalGasStation,
+                            text = "${hud.fuel}%",
+                            tint = StatusWarningAmber,
+                        )
+                        if (hud.ridingCarNameAr != null) {
+                            HudStatChip(
+                                icon = Icons.Rounded.Speed,
+                                text = "${hud.speedKmh} km/h",
+                                tint = Color(0xFF38BDF8),
+                            )
+                        }
                     }
                 }
             }
 
+            // Top Right: Launch buttons (Godot APK / Web backup) + Badge + Compact Minimap
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.align(Alignment.TopEnd),
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = LauncherObsidian.copy(alpha = 0.88f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isServerOnline) AccentEmerald.copy(alpha = 0.55f) else StatusWarningAmber.copy(alpha = 0.55f),
-                    ),
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Surface(
+                        shape = CircleShape,
+                        color = LauncherObsidian.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.45f)),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (isServerOnline) AccentEmerald else StatusWarningAmber),
-                        )
                         Text(
-                            text = if (isServerOnline) {
-                                "$serverHost:$serverPort • ${state.serverStatus.pingMs ?: 0} ms"
-                            } else {
-                                if (strings.isArabic) "معاينة محلية • $serverHost:$serverPort" else "Local • $serverHost:$serverPort"
-                            },
+                            text = if (strings.isArabic) "معاينة 3D • MyLife v16" else "3D Preview • MyLife v16",
                             fontFamily = ChakraPetchFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hasGodotApkInstalled) {
+                            QuickLaunchChip(
+                                icon = Icons.Rounded.SportsEsports,
+                                label = "Godot APK",
+                                color = AccentEmerald,
+                                testTag = "launch_godot_apk_button",
+                                onClick = {
+                                    context.packageManager
+                                        .getLaunchIntentForPackage(GODOT_PACKAGE_NAME)
+                                        ?.let { context.startActivity(it) }
+                                },
+                            )
+                        }
+                        if (webGameUrl != null) {
+                            QuickLaunchChip(
+                                icon = Icons.Rounded.Public,
+                                label = if (strings.isArabic) "نسخة الويب" else "Web Host",
+                                color = Color(0xFF38BDF8),
+                                testTag = "launch_web_backup_button",
+                                onClick = { showWebBackup = true },
+                            )
+                        }
+                    }
+                }
+
+                WorldMinimap(
+                    hud = hud,
+                    modifier = Modifier.size(84.dp),
+                )
+            }
+
+            // Bottom Left: Virtual Analog 360° Joystick
+            VirtualJoystick(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 6.dp, bottom = 6.dp),
+                onMove = { jx, jy ->
+                    glRenderer.joyX = jx
+                    glRenderer.joyY = jy
+                },
+            )
+
+            // Bottom Right: Ergonomic Action Buttons (all >= 48.dp, crisp Material icons)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Car enter/exit hint when next to a parked car
+                val nearbyName = if (strings.isArabic) hud.nearbyCarNameAr else hud.nearbyCarNameEn
+                val ridingName = if (strings.isArabic) hud.ridingCarNameAr else hud.ridingCarNameEn
+                if (ridingName != null || nearbyName != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = LauncherObsidian.copy(alpha = 0.84f),
+                        border = BorderStroke(1.dp, BrandOrangeMid.copy(alpha = 0.65f)),
+                    ) {
+                        Text(
+                            text = if (ridingName != null) {
+                                if (strings.isArabic) "قيادة: $ridingName" else "Driving: $ridingName"
+                            } else {
+                                if (strings.isArabic) "قريب من: $nearbyName" else "Near: $nearbyName"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
                 }
 
-                CircleGlassIconButton(
-                    icon = if (showPanel) Icons.Rounded.ChevronRight else Icons.Rounded.MenuBook,
-                    contentDescription = if (strings.isArabic) "ملفات المدينة" else "City Catalog",
-                    onClick = { showPanel = !showPanel },
-                    testTag = "world_toggle_panel_button",
-                )
-            }
-        }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionGameButton(
+                        icon = Icons.Rounded.CenterFocusStrong,
+                        label = if (strings.isArabic) "كاميرا" else "Cam",
+                        active = false,
+                        testTag = "world_reset_camera_button",
+                        onClick = { engine.resetCamera() },
+                    )
+                    if (ridingName == null) {
+                        ActionGameButton(
+                            icon = Icons.Rounded.Checkroom,
+                            label = if (strings.isArabic) "لون" else "Shirt",
+                            active = false,
+                            testTag = "world_shirt_button",
+                            onClick = { engine.cycleShirt() },
+                        )
+                    }
+                }
 
-        // 3. Bottom-Left Touch D-Pad + Coords
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            PadButton(icon = Icons.Rounded.KeyboardArrowUp, desc = "North") { movePlayer(0f, -24f) }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PadButton(icon = Icons.Rounded.KeyboardArrowLeft, desc = "West") { movePlayer(-24f, 0f) }
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(LauncherObsidian.copy(alpha = 0.8f))
-                        .border(1.dp, LauncherGlassBorder, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "${playerX.toInt()}\n${playerZ.toInt()}",
-                        fontFamily = ChakraPetchFontFamily,
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        color = TextSecondary,
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ridingName == null) {
+                        ActionGameButton(
+                            icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                            label = if (strings.isArabic) "جري" else "Run",
+                            active = hud.sprinting,
+                            activeColor = AccentEmerald,
+                            testTag = "world_sprint_button",
+                            onClick = { engine.toggleSprint() },
+                        )
+                        ActionGameButton(
+                            icon = Icons.Rounded.ArrowUpward,
+                            label = if (strings.isArabic) "قفز" else "Jump",
+                            active = false,
+                            testTag = "world_jump_button",
+                            onClick = { engine.triggerJump() },
+                        )
+                    }
+                    ActionGameButton(
+                        icon = if (ridingName != null) {
+                            Icons.AutoMirrored.Rounded.ExitToApp
+                        } else {
+                            Icons.Rounded.DirectionsCar
+                        },
+                        label = if (ridingName != null) {
+                            if (strings.isArabic) "نزول" else "Exit"
+                        } else {
+                            if (strings.isArabic) "ركوب" else "Drive"
+                        },
+                        active = ridingName != null || nearbyName != null,
+                        activeColor = if (ridingName != null) StatusOfflineRed else BrandOrangeMid,
+                        testTag = "world_car_toggle_button",
+                        onClick = { engine.toggleCar() },
                     )
                 }
-                PadButton(icon = Icons.Rounded.KeyboardArrowRight, desc = "East") { movePlayer(24f, 0f) }
             }
-            PadButton(icon = Icons.Rounded.KeyboardArrowDown, desc = "South") { movePlayer(0f, 24f) }
-        }
-
-        // 4. Collapsible Right Side MIAMI RP Real Game Catalog Panel
-        if (showPanel) {
-            GlassCard(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(top = 66.dp, bottom = 52.dp, end = 12.dp)
-                    .width(292.dp)
-                    .fillMaxHeight(),
-                cornerRadius = 20.dp,
-                fillColor = LauncherObsidian.copy(alpha = 0.90f),
-                contentPadding = PaddingValues(12.dp),
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(WorldPanelTab.entries) { tab ->
-                            val selected = activeTab == tab
-                            Surface(
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { activeTab = tab }
-                                    .testTag("world_tab_${tab.name.lowercase()}"),
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) BrandOrangeMid else LauncherGlassElevated,
-                                border = BorderStroke(1.dp, if (selected) BrandOrangeMid else LauncherGlassBorder),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = if (strings.isArabic) tab.labelAr else tab.labelEn,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) Color.Black else TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when (activeTab) {
-                            WorldPanelTab.DISTRICTS -> items(catalog.districts, key = { it.code }) { d ->
-                                val active = d.code == nearestDistrict?.code
-                                CatalogRow(
-                                    icon = Icons.Rounded.LocationOn,
-                                    iconColor = parseHexColor(d.colorHex),
-                                    title = if (strings.isArabic) d.nameAr else d.nameEn,
-                                    subtitle = "X: ${d.x.toInt()} • Z: ${d.z.toInt()}",
-                                    trailing = if (active) (if (strings.isArabic) "أنت هنا" else "Here") else (if (strings.isArabic) "انتقال" else "Go"),
-                                    highlight = active,
-                                    onClick = {
-                                        playerX = d.x
-                                        playerZ = d.z
-                                    },
-                                )
-                            }
-
-                            WorldPanelTab.JOBS -> items(catalog.jobs, key = { it.code }) { job ->
-                                CatalogRow(
-                                    icon = Icons.Rounded.Work,
-                                    iconColor = AccentEmerald,
-                                    title = if (strings.isArabic) job.nameAr else job.nameEn,
-                                    subtitle = "${job.district} • Lv.${job.minLevel}",
-                                    trailing = FormatUtils.formatCurrency(job.salary),
-                                )
-                            }
-
-                            WorldPanelTab.VEHICLES -> items(catalog.vehicles, key = { it.modelCode }) { v ->
-                                CatalogRow(
-                                    icon = Icons.Rounded.DirectionsCar,
-                                    iconColor = BrandOrangeMid,
-                                    title = if (strings.isArabic) v.nameAr else v.nameEn,
-                                    subtitle = "${v.category.uppercase()} • Fuel $${v.fuelRate}/u",
-                                    trailing = FormatUtils.formatCurrency(v.price),
-                                )
-                            }
-
-                            WorldPanelTab.PROPERTIES -> items(catalog.properties, key = { it.code }) { p ->
-                                CatalogRow(
-                                    icon = Icons.Rounded.Home,
-                                    iconColor = AccentLime,
-                                    title = p.code,
-                                    subtitle = "${p.type} • ${p.district}",
-                                    trailing = FormatUtils.formatCurrency(p.price),
-                                    onClick = {
-                                        playerX = p.x
-                                        playerZ = p.z
-                                    },
-                                )
-                            }
-
-                            WorldPanelTab.SHOP -> items(catalog.shopItems, key = { it.id }) { item ->
-                                CatalogRow(
-                                    icon = Icons.Rounded.ShoppingBag,
-                                    iconColor = Color(0xFF38BDF8),
-                                    title = if (strings.isArabic) item.nameAr else item.nameEn,
-                                    subtitle = "${item.category} • ${item.weightKg} kg",
-                                    trailing = FormatUtils.formatCurrency(item.price),
-                                )
-                            }
-
-                            WorldPanelTab.FACTIONS -> items(catalog.factions, key = { it.code }) { f ->
-                                val tint = when (f.type) {
-                                    "police" -> Color(0xFF3B82F6)
-                                    "medical" -> StatusOfflineRed
-                                    else -> AccentLime
-                                }
-                                CatalogRow(
-                                    icon = Icons.Rounded.Shield,
-                                    iconColor = tint,
-                                    title = if (strings.isArabic) f.nameAr else f.nameEn,
-                                    subtitle = f.type.uppercase(),
-                                    trailing = f.code.uppercase(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Honest status footer banner
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp),
-            shape = CircleShape,
-            color = LauncherObsidian.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, LauncherGlassBorder),
-        ) {
-            Text(
-                text = if (isServerOnline) {
-                    if (strings.isArabic) "متصل بسيرفر MIAMI RP — إصدار ${catalog.version}" else "Connected to MIAMI RP — v${catalog.version}"
-                } else {
-                    if (strings.isArabic) {
-                        "ملفات MIAMI RP مدمجة محليًا (v${catalog.version}) • أضف IP الاستضافة في الإعدادات للعب الجماعي"
-                    } else {
-                        "MIAMI RP bundled locally (v${catalog.version}) • Set VPS IP in Settings for multiplayer"
-                    }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
 @Composable
-private fun MiamiCityMapCanvas(
-    districts: List<DistrictInfo>,
-    playerX: Float,
-    playerZ: Float,
-    pulseRadius: Float,
-    nearestDistrictCode: String?,
-    onMapTap: (Float, Float) -> Unit,
+private fun VirtualJoystick(
     modifier: Modifier = Modifier,
+    onMove: (Float, Float) -> Unit,
 ) {
-    Canvas(
-        modifier = modifier.pointerInput(Unit) {
-            detectTapGestures { offset ->
-                val nx = ((offset.x / size.width.coerceAtLeast(1)) - 0.5f) * 2f * WORLD_MAX
-                val nz = ((offset.y / size.height.coerceAtLeast(1)) - 0.5f) * 2f * WORLD_MAX
-                onMapTap(nx, nz)
-            }
-        },
+    val sizeDp = 136.dp
+    val maxRadiusPx = with(LocalDensity.current) { 46.dp.toPx() }
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .testTag("world_joystick")
+            .pointerInput(maxRadiusPx) {
+                detectDragGestures(
+                    onDragStart = { start ->
+                        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val delta = start - center
+                        val dist = hypot(delta.x, delta.y)
+                        val clamped = if (dist > maxRadiusPx) delta * (maxRadiusPx / dist) else delta
+                        knobOffset = clamped
+                        onMove(clamped.x / maxRadiusPx, -clamped.y / maxRadiusPx)
+                    },
+                    onDragEnd = {
+                        knobOffset = Offset.Zero
+                        onMove(0f, 0f)
+                    },
+                    onDragCancel = {
+                        knobOffset = Offset.Zero
+                        onMove(0f, 0f)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = knobOffset + dragAmount
+                        val dist = hypot(next.x, next.y)
+                        val clamped = if (dist > maxRadiusPx) next * (maxRadiusPx / dist) else next
+                        knobOffset = clamped
+                        onMove(clamped.x / maxRadiusPx, -clamped.y / maxRadiusPx)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        val w = size.width
-        val h = size.height
-        val padX = w * 0.08f
-        val padY = h * 0.14f
-        val usableW = (w - padX * 2f).coerceAtLeast(1f)
-        val usableH = (h - padY * 2f).coerceAtLeast(1f)
-
-        fun toScreen(wx: Float, wz: Float): Offset {
-            val sx = padX + ((wx - WORLD_MIN) / (WORLD_MAX - WORLD_MIN)) * usableW
-            val sy = padY + ((wz - WORLD_MIN) / (WORLD_MAX - WORLD_MIN)) * usableH
-            return Offset(sx, sy)
-        }
-
-        // Ocean strip on eastern coast (Beach & Port side)
-        drawRect(
-            brush = Brush.horizontalGradient(
-                colors = listOf(Color.Transparent, Color(0xFF0A3256).copy(alpha = 0.55f), Color(0xFF0077B6).copy(alpha = 0.42f)),
-                startX = w * 0.62f,
-                endX = w,
-            ),
-        )
-
-        // Subtle city avenue grid
-        val gridSteps = 8
-        val gridColor = Color.White.copy(alpha = 0.07f)
-        for (i in 0..gridSteps) {
-            val gx = padX + (usableW / gridSteps) * i
-            val gy = padY + (usableH / gridSteps) * i
-            drawLine(gridColor, Offset(gx, 0f), Offset(gx, h), strokeWidth = 1.2f)
-            drawLine(gridColor, Offset(0f, gy), Offset(w, gy), strokeWidth = 1.2f)
-        }
-
-        // Connecting highway lines from Downtown
-        val centerPt = toScreen(0f, 0f)
-        districts.forEach { d ->
-            if (d.code != "downtown") {
-                drawLine(
-                    color = Color(0xFF00D2FF).copy(alpha = 0.18f),
-                    start = centerPt,
-                    end = toScreen(d.x, d.z),
-                    strokeWidth = 2.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)),
-                )
-            }
-        }
-
-        // District nodes
-        districts.forEach { d ->
-            val pos = toScreen(d.x, d.z)
-            val tint = parseHexColor(d.colorHex)
-            val isNearest = d.code == nearestDistrictCode
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val c = center
             drawCircle(
-                color = tint.copy(alpha = if (isNearest) 0.34f else 0.16f),
-                radius = if (isNearest) 36f else 24f,
-                center = pos,
+                color = LauncherObsidian.copy(alpha = 0.55f),
+                radius = size.minDimension * 0.48f,
+                center = c,
             )
             drawCircle(
-                color = tint,
-                radius = if (isNearest) 10f else 7f,
-                center = pos,
+                color = Color.White.copy(alpha = 0.35f),
+                radius = size.minDimension * 0.48f,
+                center = c,
+                style = Stroke(width = 2.5f),
             )
-            if (isNearest) {
-                drawCircle(
-                    color = tint,
-                    radius = 36f,
-                    center = pos,
-                    style = Stroke(width = 2f),
-                )
+            // Subtle directional ring notches
+            for (pt in listOf(
+                Offset(c.x, c.y - maxRadiusPx * 0.78f),
+                Offset(c.x, c.y + maxRadiusPx * 0.78f),
+                Offset(c.x - maxRadiusPx * 0.78f, c.y),
+                Offset(c.x + maxRadiusPx * 0.78f, c.y),
+            )) {
+                drawCircle(Color.White.copy(alpha = 0.35f), radius = 4f, center = pt)
             }
+            // Active thumb knob
+            val knobPos = c + knobOffset
+            drawCircle(
+                color = BrandOrangeMid.copy(alpha = 0.85f),
+                radius = size.minDimension * 0.19f,
+                center = knobPos,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.9f),
+                radius = size.minDimension * 0.19f,
+                center = knobPos,
+                style = Stroke(width = 2.5f),
+            )
         }
-
-        // Player beacon
-        val pPos = toScreen(playerX, playerZ)
-        drawCircle(
-            color = BrandOrangeMid.copy(alpha = 0.25f),
-            radius = pulseRadius,
-            center = pPos,
-        )
-        drawCircle(
-            color = Color.White,
-            radius = 9f,
-            center = pPos,
-        )
-        drawCircle(
-            color = BrandOrangeMid,
-            radius = 6f,
-            center = pPos,
-        )
     }
 }
 
 @Composable
-private fun StatPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    value: String,
-    color: Color,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Text(text = value, fontFamily = ChakraPetchFontFamily, fontSize = 11.sp, color = TextPrimary)
-    }
-}
-
-@Composable
-private fun PadButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    desc: String,
+private fun ActionGameButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    activeColor: Color = BrandOrangeMid,
+    testTag: String,
     onClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
-            .size(48.dp)
+            .size(58.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .testTag(testTag),
         shape = CircleShape,
-        color = LauncherObsidian.copy(alpha = 0.84f),
-        border = BorderStroke(1.dp, LauncherGlassBorder),
+        color = if (active) activeColor.copy(alpha = 0.9f) else LauncherObsidian.copy(alpha = 0.76f),
+        border = BorderStroke(
+            width = 1.5.dp,
+            color = if (active) Color.White.copy(alpha = 0.85f) else LauncherGlassBorder,
+        ),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(imageVector = icon, contentDescription = desc, tint = TextPrimary, modifier = Modifier.size(24.dp))
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) Color.Black else TextPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = label,
+                fontFamily = ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.sp,
+                color = if (active) Color.Black else TextSecondary,
+            )
         }
     }
 }
 
 @Composable
-private fun CatalogRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    iconColor: Color,
-    title: String,
-    subtitle: String,
-    trailing: String,
-    highlight: Boolean = false,
-    onClick: (() -> Unit)? = null,
+private fun HudStatChip(
+    icon: ImageVector,
+    text: String,
+    tint: Color,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (highlight) iconColor.copy(alpha = 0.14f) else LauncherGlassElevated)
-            .border(1.dp, if (highlight) iconColor.copy(alpha = 0.55f) else LauncherGlassBorder, RoundedCornerShape(12.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(iconColor.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(16.dp))
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(14.dp),
+        )
         Text(
-            text = trailing,
+            text = text,
             fontFamily = ChakraPetchFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
-            color = if (highlight) iconColor else AccentEmerald,
+            color = TextPrimary,
         )
     }
 }
 
-private fun parseHexColor(hex: String): Color {
+@Composable
+private fun QuickLaunchChip(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = CircleShape,
+        color = LauncherObsidian.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.7f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = color, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                fontFamily = ChakraPetchFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = TextPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorldMinimap(
+    hud: HudSnapshot,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(LauncherObsidian.copy(alpha = 0.82f))
+            .border(1.5.dp, LauncherGlassBorder, RoundedCornerShape(14.dp)),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            val scale = size.width / 160f // Zoomed 160m view centered on player
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.5f
+
+            fun toMini(wx: Float, wz: Float): Offset =
+                Offset(cx + (wx - hud.x) * scale, cy + (wz - hud.z) * scale)
+
+            // Roads
+            for (r in MyLifeWorldEngine.ROADS) {
+                val rx = cx + (r - hud.x) * scale
+                val rz = cy + (r - hud.z) * scale
+                if (rx in 0f..size.width) {
+                    drawLine(Color(0xFF64748B), Offset(rx, 0f), Offset(rx, size.height), strokeWidth = 3f)
+                }
+                if (rz in 0f..size.height) {
+                    drawLine(Color(0xFF64748B), Offset(0f, rz), Offset(size.width, rz), strokeWidth = 3f)
+                }
+            }
+
+            // Landmarks
+            for (lm in MyLifeWorldEngine.LANDMARKS) {
+                val pt = toMini(lm.x, lm.z)
+                if (pt.x in 2f..(size.width - 2f) && pt.y in 2f..(size.height - 2f)) {
+                    drawCircle(Color(0xFF000000 or lm.colorRgb.toLong()), radius = 4f, center = pt)
+                }
+            }
+
+            // Parked / driven cars
+            for (car in hud.cars) {
+                if (car.active) continue
+                val pt = toMini(car.x, car.z)
+                if (pt.x in 2f..(size.width - 2f) && pt.y in 2f..(size.height - 2f)) {
+                    drawCircle(Color.White, radius = 3.5f, center = pt)
+                    drawCircle(Color(0xFF000000 or car.colorRgb.toLong()), radius = 2.5f, center = pt)
+                }
+            }
+
+            // Player heading arrow
+            val deg = -Math.toDegrees(hud.playerYaw.toDouble()).toFloat()
+            rotate(degrees = deg, pivot = Offset(cx, cy)) {
+                val arrow = Path().apply {
+                    moveTo(cx, cy - 7f)
+                    lineTo(cx - 5f, cy + 5f)
+                    lineTo(cx, cy + 2f)
+                    lineTo(cx + 5f, cy + 5f)
+                    close()
+                }
+                drawPath(arrow, BrandOrangeMid)
+                drawPath(arrow, Color.White, style = Stroke(width = 1.2f))
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun GodotWebBackupOverlay(
+    url: String,
+    strings: LauncherStrings,
+    onClose: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize().background(LauncherObsidian)) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    webChromeClient = WebChromeClient()
+                    webViewClient = WebViewClient()
+                    loadUrl(url)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(12.dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onClose)
+                .testTag("close_web_backup_button"),
+            shape = CircleShape,
+            color = LauncherObsidian.copy(alpha = 0.85f),
+            border = BorderStroke(1.dp, LauncherGlassBorder),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = if (strings.isArabic) "إغلاق نسخة الويب" else "Close web version",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun isPackageInstalled(context: Context, packageName: String): Boolean {
     return try {
-        Color(android.graphics.Color.parseColor(hex))
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
     } catch (_: Exception) {
-        Color(0xFF00D2FF)
+        false
+    }
+}
+
+private suspend fun fetchSafeWebGameUrl(): String? = withContext(Dispatchers.IO) {
+    try {
+        val endpoint = LauncherConfig.DEFAULT_API_BASE_URL.trimEnd('/') + "/api/v1/game-update"
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4000
+            readTimeout = 4000
+            requestMethod = "GET"
+        }
+        if (conn.responseCode == 200) {
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val link = JSONObject(body).optString("webUrl", "").trim()
+            if (link.startsWith("https://", ignoreCase = true)) link else null
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
     }
 }
