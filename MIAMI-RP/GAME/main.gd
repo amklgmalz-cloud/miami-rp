@@ -15,7 +15,7 @@ const CARS = [["فيات", 300, 16, Color.CRIMSON], ["ملاكي", 900, 20, Colo
 const PETS = [["قطة", 250, 0.6, Color.ORANGE], ["كلب", 400, 1.0, Color.SIENNA], ["خروف", 700, 1.1, Color.WHITE_SMOKE], ["حصان", 2500, 1.7, Color.SADDLE_BROWN], ["دب", 6000, 1.9, Color.DIM_GRAY]]
 const HATS = [["كاب", 100, 0, Color.RED], ["طربوش", 200, 1, Color.DARK_RED], ["خوذة", 350, 2, Color.YELLOW], ["برنيطة", 600, 3, Color.BLACK], ["تاج", 5000, 4, Color.GOLD]]
 const FOODS = [["عيش", 5, 15], ["فول", 10, 30], ["طعمية", 15, 45], ["كشري", 25, 80], ["مشويات", 60, 100]]
-const VERSION = 22
+const VERSION = 23
 # حط هنا رابط ملف التحديث: {"version": 12, "link": "رابط الـ APK"}
 const UPDATE_URL = "https://miami-rp.amklgmalz.workers.dev/api/v1/game-update"
 const GANGS = [["مدني", Color.WHITE_SMOKE], ["عصابة البحر", Color.DEEP_SKY_BLUE], ["عصابة النخيل", Color.LIME_GREEN], ["عصابة الغروب", Color.HOT_PINK], ["الشرطة", Color.ROYAL_BLUE], ["الإسعاف", Color.RED]]
@@ -167,15 +167,20 @@ func build_world():
 	sky.sky = dome
 	sky.background_mode = Environment.BG_SKY
 	sky.fog_enabled = true
-	sky.fog_density = 0.004
+	sky.fog_density = 0.002
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.5
+	sun.light_color = Color(1.0, 0.95, 0.85)
 	sun.directional_shadow_max_distance = 60.0
 	building_models = load_pack("buildings")
 	car_models = load_pack("cars")
-	make_box(Vector3(0, -0.5, 0), Vector3(400, 1, 400), Color.DARK_GREEN)
+	make_box(Vector3(0, -0.5, 0), Vector3(400, 1, 400), Color(0.33, 0.45, 0.28))
 	for r in ROADS:
-		add_part(self, Vector3(r, 0.01, 0), Vector3(8, 0.02, 400), Color.DIM_GRAY)
-		add_part(self, Vector3(0, 0.02, r), Vector3(400, 0.02, 8), Color.DIM_GRAY)
+		add_part(self, Vector3(r, 0.01, 0), Vector3(8, 0.02, 400), Color(0.22, 0.23, 0.26))
+		for side in [-4.8, 4.8]:
+			add_part(self, Vector3(r + side, 0.005, 0), Vector3(1.6, 0.02, 400), Color(0.65, 0.63, 0.6))
+			add_part(self, Vector3(0, 0.008, r + side), Vector3(400, 0.02, 1.6), Color(0.65, 0.63, 0.6))
+		add_part(self, Vector3(0, 0.02, r), Vector3(400, 0.02, 8), Color(0.22, 0.23, 0.26))
 		for d in range(-195, 196, 10):
 			add_part(self, Vector3(r, 0.04, d), Vector3(0.3, 0.02, 3), Color.WHITE)
 			add_part(self, Vector3(d, 0.04, r), Vector3(3, 0.02, 0.3), Color.WHITE)
@@ -205,20 +210,10 @@ func build_world():
 	chest.visible = false
 	add_child(chest)
 	add_label(self, "مقلب الزبالة", Vector3(-30, 3, -30))
-	for z in [-28, -14, 14]:
-		make_box(Vector3(-10, 2, z), Vector3(6, 4, 6), Color.BURLYWOOD)
-		make_box(Vector3(10, 2, z), Vector3(6, 4, 6), Color.INDIAN_RED)
-	for z in [-28, -14]:
-		make_box(Vector3(-22, 3, z), Vector3(6, 6, 6), Color.SLATE_GRAY)
-		make_box(Vector3(22, 3, z), Vector3(6, 6, 6), Color.TAN)
-	make_box(Vector3(-22, 2, 14), Vector3(6, 4, 6), Color.PLUM)
-	make_box(Vector3(-10, 2, 28), Vector3(6, 4, 6), Color.ORANGE)
-	add_label(self, "المطعم", Vector3(-10, 5, 28))
-	make_box(Vector3(10, 2, 28), Vector3(6, 4, 6), Color.TEAL)
-	for x in [-10, 10]:
-		for z in [-28, -14, 14, 28]:
-			for side in [-1.5, 1.5]:
-				add_part(self, Vector3(x - sign(x) * 3.05, 2.2, z + side), Vector3(0.1, 1, 1), Color.LIGHT_YELLOW)
+	var spots = [Vector3(-10, 0, -28), Vector3(10, 0, -28), Vector3(-10, 0, -14), Vector3(10, 0, -14), Vector3(-10, 0, 14), Vector3(10, 0, 14), Vector3(-22, 0, -28), Vector3(22, 0, -28), Vector3(-22, 0, -14), Vector3(22, 0, -14), Vector3(-22, 0, 14), Vector3(-10, 0, 28), Vector3(10, 0, 28)]
+	for n in spots.size():
+		add_collision(building_models[n % building_models.size()], spots[n], 6.5)
+	add_label(self, "المطعم", Vector3(-10, 8, 28))
 	for z in [-35, -21, -7, 7, 21, 35]:
 		for x in [-5.5, 5.5]:
 			build_palm(Vector3(x, 0, z))
@@ -284,8 +279,13 @@ func build_lamps():
 				continue
 			for at in [Vector3(r + 4.3, 0, d), Vector3(d, 0, r + 4.3)]:
 				var first = get_child_count()
-				add_part(self, at + Vector3(0, 2, 0), Vector3(0.2, 4, 0.2), Color.DIM_GRAY)
-				var bulb = add_part(self, at + Vector3(0, 4.2, 0), Vector3(0.6, 0.4, 0.6), Color.GRAY)
+				var post = fit_model(load("res://models/props/streetlight.gltf"), 1.3)
+				post.position = at
+				if at.x != r + 4.3:
+					post.rotation.y = -PI / 2
+				add_child(post)
+				var arm = Vector3(-0.55, 0, 0).rotated(Vector3.UP, post.rotation.y)
+				var bulb = add_part(self, at + arm + Vector3(0, post.get_meta("height") - 0.2, 0), Vector3(0.3, 0.1, 0.3), Color.GRAY)
 				bulb.material_override = lamp_mat
 				for i in range(first, get_child_count()):
 					limit_view(get_child(i))
@@ -402,11 +402,14 @@ func honk():
 		horn_sound.play()
 
 func build_palm(at):
-	add_part(self, at + Vector3(0, 2, 0), Vector3(0.35, 4, 0.35), Color.PERU)
-	for i in 6:
-		var leaf = add_part(self, at + Vector3(0, 4, 0), Vector3(0.45, 0.08, 2.4), Color.LIME_GREEN)
-		leaf.rotation = Vector3(0.35, i * TAU / 6, 0)
-		leaf.position += leaf.basis.z * 1.1
+	var trunk = wheel(0.2, 4.0)
+	trunk.top_radius = 0.12
+	add_shape(self, trunk, at + Vector3(0, 2, 0), Color.PERU)
+	for i in 7:
+		var leaf = add_shape(self, ball(0.5), at + Vector3(0, 4, 0), Color.FOREST_GREEN)
+		leaf.rotation = Vector3(0.45, i * TAU / 7, 0)
+		leaf.scale = Vector3(0.5, 0.12, 2.6)
+		leaf.position += leaf.basis.z.normalized() * 1.1
 
 func build_station():
 	add_part(self, STATION + Vector3(0, 0.07, 0), Vector3(9, 0.05, 9), Color.DARK_GRAY)
@@ -485,8 +488,17 @@ func build_park(center, rng):
 	add_part(self, center + Vector3(0, 0.15, 0), Vector3(8, 0.2, 8), Color.DEEP_SKY_BLUE)
 	for i in 10:
 		var at = center + Vector3(rng.randf_range(-13, 13), 0, rng.randf_range(-13, 13))
-		add_part(self, at + Vector3(0, 1, 0), Vector3(0.4, 2, 0.4), Color.SADDLE_BROWN)
-		add_part(self, at + Vector3(0, 2.8, 0), Vector3(2, 2, 2), Color.FOREST_GREEN)
+		add_shape(self, wheel(0.22, 2.2), at + Vector3(0, 1.1, 0), Color.SADDLE_BROWN)
+		for leaf in [Vector3(0, 2.9, 0), Vector3(0.7, 2.5, 0.2), Vector3(-0.6, 2.5, -0.3), Vector3(0, 3.6, 0)]:
+			add_shape(self, ball(0.9), at + leaf, Color(0.22, 0.5, 0.2))
+		var bush = fit_model(load("res://models/props/bush.gltf"), 1.0)
+		bush.position = at + Vector3(1.6, 0, 1.2)
+		add_child(bush)
+	for side in [-6, 6]:
+		var bench = fit_model(load("res://models/props/bench.gltf"), 2.0)
+		bench.position = center + Vector3(side, 0, 0)
+		bench.rotation.y = -sign(side) * PI / 2
+		add_child(bench)
 
 func map_dot(at, color, size):
 	var offset = Vector2(at.x - me.position.x, at.z - me.position.z)
@@ -632,23 +644,30 @@ func make_person(color):
 	person.add_child(holder)
 	return person
 
-func make_car(paint):
+const CAR_LOOKS = ["hatchback", "sedan", "stationwagon", "sedan", "sedan"]
+
+func set_car_model(car, kind, tint = Color.WHITE):
+	for child in car.get_children():
+		car.remove_child(child)
+		child.queue_free()
+	var model = fit_model(load("res://models/cars/car_%s.gltf" % kind), 3.2)
+	model.position.y = -1.1
+	car.add_child(model)
+	if tint != Color.WHITE:
+		tint_body(model, "car_" + kind, tint)
+
+# يلوّن جسم العربية بس من غير العجل
+func tint_body(node, body_name, tint):
+	if node is MeshInstance3D and str(node.name) == body_name:
+		var mat = node.mesh.surface_get_material(0).duplicate()
+		mat.albedo_color = tint
+		node.material_override = mat
+	for child in node.get_children():
+		tint_body(child, body_name, tint)
+
+func make_car(_paint):
 	var car = Node3D.new()
-	var body = add_shape(car, capsule(0.5, 2.9), Vector3(0, -0.4, 0), paint)
-	body.rotation.x = PI / 2
-	body.scale = Vector3(1.55, 1, 0.7)
-	shine(body, 0.55, 0.22)
-	var roof = add_shape(car, ball(0.75), Vector3(0, -0.05, -0.2), Color(0.55, 0.8, 0.95))
-	roof.scale = Vector3(0.95, 0.8, 1.2)
-	for x in [-0.75, 0.75]:
-		for z in [-0.9, 0.9]:
-			var tyre = add_shape(car, wheel(0.36, 0.26), Vector3(x, -0.66, z), Color(0.08, 0.08, 0.08))
-			tyre.rotation.z = PI / 2
-			var rim = add_shape(car, wheel(0.17, 0.29), Vector3(x, -0.66, z), Color.SILVER)
-			rim.rotation.z = PI / 2
-	for x in [-0.45, 0.45]:
-		add_shape(car, ball(0.13), Vector3(x, -0.4, 1.38), Color.LIGHT_YELLOW)
-		add_shape(car, ball(0.11), Vector3(x, -0.4, -1.38), Color.RED)
+	set_car_model(car, "sedan")
 	car.visible = false
 	return car
 
@@ -690,7 +709,7 @@ func drive(delta, top):
 
 func _process(delta):
 	var day = fmod(Time.get_unix_time_from_system(), 240.0) / 240.0
-	var light = clamp(0.55 + 0.6 * sin(day * TAU), 0.1, 1.0)
+	var light = clamp(0.5 + 0.45 * sin(day * TAU), 0.1, 0.85)
 	sun.light_energy = light
 	if hud.visible:
 		minimap.queue_redraw()
@@ -740,15 +759,9 @@ func build_life():
 		add_child(person)
 		walkers.append(person)
 	for i in 27:
-		var car: Node3D
-		if car_models.is_empty():
-			car = make_car(shirts[(i + 2) % shirts.size()])
-			car.visible = true
-		else:
-			car = Node3D.new()
-			var model = fit_model(car_models[i % car_models.size()], 3.0)
-			model.position.y = -1.1
-			car.add_child(model)
+		var car = make_car(Color.WHITE)
+		set_car_model(car, ["hatchback", "sedan", "stationwagon", "taxi", "police"][i % 5])
+		car.visible = true
 		add_child(car)
 		traffic.append(car)
 
@@ -1085,8 +1098,9 @@ func set_hat(person, tier):
 			add_shape(holder, ball(0.07), Vector3(x, 0.2, 0.1), color)
 
 func paint_car(car, tier):
-	if tier > 0:
-		car.get_child(0).material_override.albedo_color = CARS[tier - 1][3]
+	if tier > 0 and car.get_meta("tier", 0) != tier:
+		car.set_meta("tier", tier)
+		set_car_model(car, CAR_LOOKS[tier - 1], CARS[tier - 1][3] if tier >= 4 else Color.WHITE)
 
 func dress_pet(dog, tier):
 	if tier == 0:

@@ -93,4 +93,16 @@ class MyLifeWorldEngineTest {
         assertTrue(engine.isNearBeach())
         assertTrue(engine.fishAtBeach() >= 0)
     }
+
+    @Test
+    fun v23KayKitModelsAndSidewalksConfigured() {
+        val engine = MyLifeWorldEngine()
+        assertEquals(13, engine.v23Buildings.size)
+        assertTrue("Expected curved streetlights along avenues", engine.streetLights.size >= 30)
+        assertTrue("Expected park benches", engine.parkBenches.isNotEmpty())
+        assertTrue("Expected park bushes", engine.parkBushes.isNotEmpty())
+        assertEquals("hatchback", engine.parkedCars[0].modelKind)
+        assertEquals("stationwagon", engine.parkedCars[2].modelKind)
+        assertTrue("Expected sports car body tint enabled", engine.parkedCars[3].tintBody)
+    }
 }

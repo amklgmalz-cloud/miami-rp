@@ -1,7 +1,7 @@
 {
   "gameName": "MIAMI RP",
-  "version": "1.0.6-mylife-v22",
-  "godotVersionCode": 22,
+  "version": "1.0.7-mylife-v23",
+  "godotVersionCode": 23,
   "startingCash": 500,
   "startingBank": 0,
   "maxCarryWeightKg": 30.0,

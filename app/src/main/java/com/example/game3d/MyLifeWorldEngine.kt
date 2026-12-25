@@ -49,6 +49,16 @@ data class ParkedCarState(
     var yaw: Float,
     var speed: Float = 0f,
     var wheelSpin: Float = 0f,
+    val modelKind: String = "sedan",
+    val tintBody: Boolean = false,
+)
+
+data class ModelPlacement(
+    val kind: String,
+    val x: Float,
+    val z: Float,
+    val yawDeg: Float = 0f,
+    val size: Float = 6.5f,
 )
 
 data class HudSnapshot(
@@ -177,6 +187,11 @@ class MyLifeWorldEngine {
     val colliders = mutableListOf<BoxCollider>()
     val palmPositions = PALM_COORDS
     val parkedCars = mutableListOf<ParkedCarState>()
+    // MyLife-v23 KayKit CityBits 3D model placements
+    val v23Buildings = mutableListOf<ModelPlacement>()
+    val streetLights = mutableListOf<ModelPlacement>()
+    val parkBenches = mutableListOf<ModelPlacement>()
+    val parkBushes = mutableListOf<ModelPlacement>()
     @Volatile var remotePlayers: List<RemotePlayerRenderState> = emptyList()
 
     // Player state
@@ -239,14 +254,18 @@ class MyLifeWorldEngine {
     }
 
     private fun buildStaticWorld() {
-        // Ground slab (visual only, floor plane at y = 0)
-        addBox(0f, -0.5f, 0f, 400f, 1f, 400f, 0x206B38, collide = false)
+        // Ground slab — warm olive grass matching main.gd v23 Color(0.33, 0.45, 0.28)
+        addBox(0f, -0.5f, 0f, 400f, 1f, 400f, 0x547347, collide = false)
 
-        // Roads & dashed lane markings matching ROADS in main.gd
+        // Roads, concrete sidewalks (±4.8m, 1.6m wide), and dashed lane markings (main.gd v23)
         for (r in ROADS) {
             val rf = r.toFloat()
-            addBox(rf, 0.01f, 0f, 8f, 0.02f, 400f, 0x454B54, collide = false)
-            addBox(0f, 0.02f, rf, 400f, 0.02f, 8f, 0x454B54, collide = false)
+            addBox(rf, 0.01f, 0f, 8f, 0.02f, 400f, 0x383A42, collide = false)
+            addBox(0f, 0.02f, rf, 400f, 0.02f, 8f, 0x383A42, collide = false)
+            for (side in listOf(-4.8f, 4.8f)) {
+                addBox(rf + side, 0.006f, 0f, 1.6f, 0.02f, 400f, 0xA6A199, collide = false)
+                addBox(0f, 0.009f, rf + side, 400f, 0.02f, 1.6f, 0xA6A199, collide = false)
+            }
             var d = -195f
             while (d <= 195f) {
                 addBox(rf, 0.04f, d, 0.32f, 0.02f, 3.0f, 0xF1F5F9, collide = false)
@@ -261,38 +280,40 @@ class MyLifeWorldEngine {
             addBox(0f, 2f, edge, 400f, 4f, 2f, 0x7A828E, collide = false)
         }
 
-        // Central shops (exact positions from main.gd lines 182–195)
-        for (z in listOf(-28f, -14f, 14f)) {
-            addBox(-10f, 2f, z, 6f, 4f, 6f, 0xDEB887) // BURLYWOOD
-            addBox(-10f, 4.15f, z, 6.4f, 0.3f, 6.4f, 0xA67C52, collide = false)
-            addBox(10f, 2f, z, 6f, 4f, 6f, 0xCD5C5C) // INDIAN_RED
-            addBox(10f, 4.15f, z, 6.4f, 0.3f, 6.4f, 0x8E3B3B, collide = false)
+        // 13 central buildings matching `spots` in main.gd v23 (rendered as real KayKit glTF models!)
+        val buildingNames = arrayOf("A", "B", "C", "D", "E", "F", "G", "H")
+        val spots = listOf(
+            Pair(-10f, -28f), Pair(10f, -28f),
+            Pair(-10f, -14f), Pair(10f, -14f),
+            Pair(-10f, 14f), Pair(10f, 14f),
+            Pair(-22f, -28f), Pair(22f, -28f),
+            Pair(-22f, -14f), Pair(22f, -14f),
+            Pair(-22f, 14f),
+            Pair(-10f, 28f), Pair(10f, 28f),
+        )
+        v23Buildings.clear()
+        spots.forEachIndexed { idx, (bx, bz) ->
+            val kind = "building_${buildingNames[idx % buildingNames.size]}"
+            val yaw = if (bx < 0f) 90f else -90f
+            v23Buildings.add(ModelPlacement(kind = kind, x = bx, z = bz, yawDeg = yaw, size = 6.5f))
+            // Keep exact 6x6 physics collider matching playerCannotPassThroughCentralShopCollider
+            colliders.add(
+                BoxCollider(
+                    minX = bx - 3.0f,
+                    maxX = bx + 3.0f,
+                    minZ = bz - 3.0f,
+                    maxZ = bz + 3.0f,
+                    topY = 6.5f,
+                ),
+            )
         }
-        for (z in listOf(-28f, -14f)) {
-            addBox(-22f, 3f, z, 6f, 6f, 6f, 0x708090) // SLATE_GRAY
-            addBox(22f, 3f, z, 6f, 6f, 6f, 0xD2B48C) // TAN
-        }
-        addBox(-22f, 2f, 14f, 6f, 4f, 6f, 0xDDA0DD) // PLUM
-        addBox(-10f, 2f, 28f, 6f, 4f, 6f, 0xFFA500) // ORANGE restaurant
-        addBox(-10f, 4.2f, 28f, 6.6f, 0.4f, 6.6f, 0xE65100, collide = false)
-        addBox(10f, 2f, 28f, 6f, 4f, 6f, 0x008080) // TEAL
 
-        // Shop glowing windows facing the central avenue
-        for (x in listOf(-10f, 10f)) {
-            val sideSign = if (x > 0f) 1f else -1f
-            for (z in listOf(-28f, -14f, 14f, 28f)) {
-                for (winOff in listOf(-1.5f, 1.5f)) {
-                    addBox(
-                        x - sideSign * 3.06f,
-                        2.15f,
-                        z + winOff,
-                        0.12f,
-                        1.05f,
-                        1.1f,
-                        0xFFF59D,
-                        collide = false,
-                    )
-                }
+        // Curved KayKit streetlights along downtown & cross avenues (avoiding intersections)
+        streetLights.clear()
+        for (r in listOf(-40f, 0f, 40f)) {
+            for (d in listOf(-30f, -16f, -8f, 8f, 16f, 30f)) {
+                streetLights.add(ModelPlacement("streetlight", r + 4.3f, d, yawDeg = 0f, size = 1.3f))
+                streetLights.add(ModelPlacement("streetlight", d, r + 4.3f, yawDeg = -90f, size = 1.3f))
             }
         }
 
@@ -389,7 +410,9 @@ class MyLifeWorldEngine {
             addBox(20f + px, 4.55f, 87f, 1.1f, 0.55f, 3.6f, 0x388E3C, collide = false)
         }
 
-        // Deterministic pastel Miami towers (matching seed = 12345 from main.gd v22)
+        // Deterministic pastel Miami towers & parks (matching seed = 12345 from main.gd v23)
+        parkBenches.clear()
+        parkBushes.clear()
         val rng = Random(12345)
         val centers = listOf(-140, -100, -60, -20, 20, 60, 100, 140)
         for (cx in centers) {
@@ -398,11 +421,16 @@ class MyLifeWorldEngine {
                 if ((abs(cx) == 60 || abs(cx) == 100) && cz == 20) continue
                 if (cx == 20 && cz == 100) continue
                 if (rng.nextFloat() < 0.18f) {
-                    // Mini park block
-                    addBox(cx.toFloat(), 0.06f, cz.toFloat(), 20f, 0.12f, 20f, 0x2E9E47, collide = false)
-                    addBox(cx.toFloat(), 1.8f, cz.toFloat(), 0.5f, 3.6f, 0.5f, 0x795548)
-                    addBox(cx.toFloat(), 3.8f, cz.toFloat(), 3.4f, 0.6f, 1.1f, 0x388E3C, collide = false)
-                    addBox(cx.toFloat(), 3.8f, cz.toFloat(), 1.1f, 0.6f, 3.4f, 0x43A047, collide = false)
+                    // Mini park block with fountain, benches, bushes, and clustered trees (v23)
+                    addBox(cx.toFloat(), 0.05f, cz.toFloat(), 30f, 0.08f, 30f, 0x55A630, collide = false)
+                    addBox(cx.toFloat(), 0.15f, cz.toFloat(), 8f, 0.22f, 8f, 0x00BFFF, collide = false)
+                    addBox(cx.toFloat(), 1.2f, cz.toFloat(), 0.45f, 2.4f, 0.45f, 0x8B4513)
+                    addBox(cx.toFloat(), 2.9f, cz.toFloat(), 2.4f, 1.4f, 2.4f, 0x388033, collide = false)
+                    addBox(cx.toFloat(), 3.65f, cz.toFloat(), 1.5f, 0.9f, 1.5f, 0x4C9A2A, collide = false)
+                    parkBenches.add(ModelPlacement("bench", cx - 6f, cz.toFloat(), yawDeg = 90f, size = 2.0f))
+                    parkBenches.add(ModelPlacement("bench", cx + 6f, cz.toFloat(), yawDeg = -90f, size = 2.0f))
+                    parkBushes.add(ModelPlacement("bush", cx + 2.2f, cz + 2.0f, yawDeg = 0f, size = 1.2f))
+                    parkBushes.add(ModelPlacement("bush", cx - 2.6f, cz - 2.4f, yawDeg = 45f, size = 1.2f))
                     continue
                 }
                 for (dx in listOf(-8, 8)) {
@@ -427,11 +455,12 @@ class MyLifeWorldEngine {
 
     private fun spawnCars() {
         parkedCars.clear()
-        parkedCars.add(ParkedCarState(0, "فيات", "Fiat", 16f, 0xDC143C, 2.4f, 10f, 0f))
-        parkedCars.add(ParkedCarState(1, "ملاكي", "Sedan", 20f, 0x4169E1, -2.4f, -10f, PI.toFloat()))
-        parkedCars.add(ParkedCarState(2, "جيب", "Jeep", 24f, 0x556B2F, 34f, 2.4f, (PI / 2).toFloat()))
-        parkedCars.add(ParkedCarState(3, "سبور", "Sports", 29f, 0xFF4500, -34f, -2.4f, (-PI / 2).toFloat()))
-        parkedCars.add(ParkedCarState(4, "سوبر", "Supercar", 36f, 0xFFD700, 42.4f, 30f, 0f))
+        // Matches CAR_LOOKS in main.gd v23: ["hatchback", "sedan", "stationwagon", "sedan", "sedan"]
+        parkedCars.add(ParkedCarState(0, "فيات", "Fiat", 16f, 0xDC143C, 2.4f, 10f, 0f, modelKind = "hatchback", tintBody = false))
+        parkedCars.add(ParkedCarState(1, "ملاكي", "Sedan", 20f, 0x4169E1, -2.4f, -10f, PI.toFloat(), modelKind = "sedan", tintBody = false))
+        parkedCars.add(ParkedCarState(2, "جيب", "Jeep", 24f, 0x556B2F, 34f, 2.4f, (PI / 2).toFloat(), modelKind = "stationwagon", tintBody = false))
+        parkedCars.add(ParkedCarState(3, "سبور", "Sports", 29f, 0xFF4500, -34f, -2.4f, (-PI / 2).toFloat(), modelKind = "sedan", tintBody = true))
+        parkedCars.add(ParkedCarState(4, "سوبر", "Supercar", 36f, 0xFFD700, 42.4f, 30f, 0f, modelKind = "taxi", tintBody = false))
     }
 
     fun rotateCamera(deltaYawRad: Float, deltaPitchRad: Float) {

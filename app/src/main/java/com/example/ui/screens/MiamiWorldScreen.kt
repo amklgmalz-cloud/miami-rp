@@ -144,7 +144,7 @@ fun MiamiWorldScreen(
     }
 
     val glRenderer = remember(engine) {
-        MyLife3DRenderer(engine) { snapshot ->
+        MyLife3DRenderer(engine, context.assets) { snapshot ->
             hud = snapshot
         }
     }

@@ -19,7 +19,7 @@ env:
   GODOT_VERSION: '4.4.1'
   GODOT_RELEASE: '4.4.1-stable'
   EXPORT_DIR: 'MIAMI-RP/GAME/build'
-  APK_NAME: 'MIAMI-RP-v22.apk'
+  APK_NAME: 'MIAMI-RP-v23.apk'
 
 jobs:
   build-android-apk:

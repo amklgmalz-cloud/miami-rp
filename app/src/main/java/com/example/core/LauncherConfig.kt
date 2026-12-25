@@ -14,7 +14,7 @@ object LauncherConfig {
     const val DEFAULT_SERVER_PORT = 8080
     const val DEFAULT_MAX_PLAYERS = 50
     val LEGACY_REMOVED_HOSTS = setOf("45.154.98.154")
-    const val BUNDLED_GAME_VERSION = "1.0.6-mylife-v22"
+    const val BUNDLED_GAME_VERSION = "1.0.7-mylife-v23"
     const val DEFAULT_DISCORD_URL = "https://discord.gg/pQWK9BeSw"
     const val DEFAULT_WEBSITE_URL = "https://discord.gg/pQWK9BeSw"
     const val DEFAULT_SUPPORT_URL = "https://discord.gg/pQWK9BeSw"

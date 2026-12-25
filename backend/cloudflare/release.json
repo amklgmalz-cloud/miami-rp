@@ -11,20 +11,20 @@
     "homeBgUrl": null
   },
   "version": {
-    "version": "1.0.6-mylife-v22",
+    "version": "1.0.7-mylife-v23",
     "releaseType": "mandatory",
-    "titleAr": "تحديث إجباري — تركيب لعبة MyLife v22 الجديدة بالكامل",
-    "titleEn": "Mandatory Update — MyLife v22 Real Game Integrated",
-    "notesAr": "تم التحديث من v16 إلى v22: ملعب ميامي بكورة قابلة للركل، ملاهي ميامي بعجلة دوّارة، شاطئ ميامي مع الصيد، جرافيك سماء ACES ومباني لامعة، هدية يومية 200، دعم سيرفر مستقل حتى 64 لاعب، وهوست سحابي 50 لاعب مع تحكم من الأدمن.",
-    "notesEn": "Upgraded from v16 to v22: Miami Soccer Pitch with kickable ball, spinning Ferris Wheel park, Miami Beach fishing, ACES procedural sky & shiny buildings, daily 200 reward, 64-player dedicated server support, and live 50-player admin-controlled cloud host.",
+    "titleAr": "تحديث إجباري — جرافيك MyLife v23 ثلاثي الأبعاد الحقيقي (KayKit 3D)",
+    "titleEn": "Mandatory Update — MyLife v23 Real KayKit 3D Graphics",
+    "notesAr": "تحديث 3D ضخم: مباني حقيقية ثلاثية الأبعاد (A–H) من KayKit CityBits، عربيات 3D حقيقية (هاتشباك، سيدان، ستيشن، تاكسي، شرطة)، أعمدة نور مقوّسة، أرصفة خرسانية، مقاعد وشجيرات في الحدائق، إضاءة شمس دافئة وضباب أنعم.",
+    "notesEn": "Major 3D upgrade: real KayKit CityBits buildings (A-H), 3D cars (hatchback, sedan, stationwagon, taxi, police), curved streetlights, sidewalks, park benches & bushes, warm sunlight, and softer fog.",
     "minAppVersion": "1.0.0"
   },
   "gameUpdate": {
-    "version": 22,
+    "version": 23,
     "link": "",
     "webUrl": "",
     "releaseType": "mandatory",
-    "notes": "تحديث MyLife v22 — الملعب والملاهي والشاطئ والصيد والجرافيك الجديد."
+    "notes": "تحديث MyLife v23 — مباني وعربيات وأعمدة نور 3D حقيقية + أرصفة وإضاءة شمس دافئة."
   },
   "replaceManifestFiles": true,
   "bundledFiles": [
@@ -38,11 +38,11 @@
   "externalLinks": [],
   "news": [
     {
-      "id": "mylife-v22-integrated",
-      "titleAr": "تركيب تحديث MyLife v22 الجديد",
-      "titleEn": "MyLife v22 Update Integrated",
-      "bodyAr": "تم تحديث اللعبة بالكامل إلى v22 وإضافة ملعب ميامي، ملاهي ميامي بالعجلة الدوّارة، شاطئ ميامي مع الصيد، هدية يومية 200، وتحسينات الجرافيك والتحكم داخل اللانشر.",
-      "bodyEn": "Updated the game to v22 with Miami Pitch, spinning Ferris Wheel, Miami Beach fishing, daily reward, and upgraded graphics and controls inside the launcher.",
+      "id": "mylife-v23-kaykit-3d",
+      "titleAr": "تركيب تحديث MyLife v23 — جرافيك 3D حقيقي",
+      "titleEn": "MyLife v23 — Real 3D Graphics Integrated",
+      "bodyAr": "تم استيراد أحدث ملفات v23 من GitHub مع 8 مباني KayKit ثلاثية الأبعاد، 5 عربيات 3D، أعمدة نور مقوّسة، مقاعد وشجيرات حدائق، أرصفة خرسانية، وإضاءة شمس دافئة.",
+      "bodyEn": "Imported the latest v23 update from GitHub with 8 KayKit 3D buildings, 5 3D cars, curved streetlights, park benches & bushes, concrete sidewalks, and warm sunlight.",
       "category": "update",
       "pinned": true
     }
